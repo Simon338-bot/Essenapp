@@ -2,7 +2,7 @@
 /* Bühnenton – Töne fürs Theater.
    Alles läuft auf dem Gerät: Tondateien liegen in IndexedDB, die App selbst im Service-Worker-Cache. */
 
-const APP_VERSION = 12;
+const APP_VERSION = 13;
 
 /* ===================== Helfer ===================== */
 const $ = (s, el = document) => el.querySelector(s);
@@ -749,7 +749,9 @@ function placeMaster() {
   const top = $('#top').getBoundingClientRect().bottom;
   let bottom = 0;
   for (const id of ['#cuebar', '#cuekeys']) { const n = $(id); if (n && n.offsetHeight) bottom = Math.max(bottom, window.innerHeight - n.getBoundingClientRect().top); }
-  el.style.top = (top + 8) + 'px';
+  // nur die untere Hälfte des freien Platzes (unten angesetzt)
+  const free = window.innerHeight - bottom - top;
+  el.style.top = (top + Math.round(free / 2) + 8) + 'px';
   el.style.bottom = (bottom + 8) + 'px';
 }
 function renderMaster() {
