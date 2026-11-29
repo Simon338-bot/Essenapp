@@ -2,7 +2,7 @@
 /* Bühnenton – Töne fürs Theater.
    Alles läuft auf dem Gerät: Tondateien liegen in IndexedDB, die App selbst im Service-Worker-Cache. */
 
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 
 /* ===================== Helfer ===================== */
 const $ = (s, el = document) => el.querySelector(s);
@@ -135,7 +135,7 @@ async function readAudioData(id) {
 }
 
 /* ===================== Zustand ===================== */
-const defaultSettings = () => ({ fadeAll: 3, instant: false, keepAwake: true, cueMode: false, cueFadePrev: false, cueGuard: true });
+const defaultSettings = () => ({ fadeAll: 3, instant: false, keepAwake: true, cueMode: false, cueFadePrev: false, cueGuard: true, masterVol: 1 });
 let state = { folders: [], activeFolder: null, settings: defaultSettings() };
 const audioMeta = new Map(); // id -> {id,name,type,size,duration,peaks,peakMax}
 const missingAudio = new Map(); // id -> Dateiname: Info vorhanden, Tondaten verloren
@@ -227,6 +227,7 @@ function makeCtx() {
   const AC = window.AudioContext || window.webkitAudioContext;
   ctx = new AC({ latencyHint: 'interactive' });
   master = ctx.createGain();
+  master.gain.value = volGain(masterLevel());
   master.connect(ctx.destination);
   ctxStuck = false;
   ctxBorn = performance.now(); everRan = false; lastCT = -1; lastAdv = 0;
@@ -721,7 +722,67 @@ function render() {
   renderTop();
   renderGrid();
   renderCueBar();
+  renderMaster();
 }
+
+/* ---------- Gesamt-Lautstärke (senkrechter Regler am rechten Rand, nur iPad/iPhone) ---------- */
+const showMaster = () => isIOS() || !!(window.matchMedia && matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches);
+const masterLevel = () => (showMaster() ? clamp(+state.settings.masterVol, 0, 1) : 1);
+function setMaster(v, persist) {
+  state.settings.masterVol = Math.round(clamp(v, 0, 1) * 100) / 100;
+  if (master && ctx) master.gain.setTargetAtTime(volGain(masterLevel()), ctx.currentTime, 0.03);
+  updateMasterUI();
+  if (persist) save();
+}
+function updateMasterUI() {
+  const el = $('#mastervol');
+  if (!el) return;
+  const v = masterLevel(), pct = Math.round(v * 100);
+  $('.mv-pct', el).textContent = pct + ' %';
+  $('.mv-fill', el).style.height = pct + '%';
+  $('.mv-knob', el).style.bottom = pct + '%';
+  el.classList.toggle('low', pct < 100);
+}
+function placeMaster() {
+  const el = $('#mastervol');
+  if (!el) return;
+  const top = $('#top').getBoundingClientRect().bottom;
+  let bottom = 0;
+  for (const id of ['#cuebar', '#cuekeys']) { const n = $(id); if (n && n.offsetHeight) bottom = Math.max(bottom, window.innerHeight - n.getBoundingClientRect().top); }
+  el.style.top = (top + 8) + 'px';
+  el.style.bottom = (bottom + 8) + 'px';
+}
+function renderMaster() {
+  const on = showMaster();
+  document.body.classList.toggle('has-master', on);
+  let el = $('#mastervol');
+  if (!on) { if (el) el.remove(); return; }
+  if (!el) {
+    const track = h('div', { class: 'mv-track' }, h('div', { class: 'mv-fill' }), h('div', { class: 'mv-knob' }));
+    el = h('div', { id: 'mastervol' },
+      h('button', { class: 'mv-pct', title: 'Antippen = zurück auf 100 %', onclick: () => setMaster(1, true) }),
+      track, h('div', { class: 'mv-lbl' }, 'Gesamt'));
+    const fromY = (y) => { const r = track.getBoundingClientRect(); return 1 - clamp((y - r.top) / r.height, 0, 1); };
+    track.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try { track.setPointerCapture(e.pointerId); } catch (err) { /* egal */ }
+      el.classList.add('active');
+      setMaster(fromY(e.clientY), false);
+      const mv = (ev) => setMaster(fromY(ev.clientY), false);
+      const up = () => {
+        track.removeEventListener('pointermove', mv); track.removeEventListener('pointerup', up); track.removeEventListener('pointercancel', up);
+        el.classList.remove('active');
+        setMaster(state.settings.masterVol, true);
+      };
+      track.addEventListener('pointermove', mv); track.addEventListener('pointerup', up); track.addEventListener('pointercancel', up);
+    });
+    document.body.appendChild(el);
+  }
+  updateMasterUI();
+  placeMaster();
+  requestAnimationFrame(placeMaster);
+}
+window.addEventListener('resize', () => placeMaster());
 function ctrlBtn(icon, label, fn, cls) {
   return h('button', { class: 'cbtn ' + (cls || ''), onclick: fn }, h('span', { class: 'ci', html: ICONS[icon] }), h('span', { class: 'cl' }, label));
 }
@@ -1961,7 +2022,8 @@ function infoContent() {
         h('li', null, 'Mehrere Töne können gleichzeitig laufen.'),
         h('li', null, h('b', null, 'Pause'), ' hält alle an, nochmal = weiter. ', h('b', null, 'Alle stoppen'), ' = sofort Stille. ', h('b', null, 'Ausblenden'), ' = alle gemeinsam sanft leiser (Dauer in den Einstellungen).'),
         h('li', null, 'Im Kasten: ▶ läuft · ⏸ pausiert · ◢ blendet aus. Grüner Punkt am Ordner-Reiter = dort läuft gerade etwas.'),
-        h('li', null, 'Ordner wechseln: oben auf den Reiter tippen.'))),
+        h('li', null, 'Ordner wechseln: oben auf den Reiter tippen.'),
+        h('li', null, h('b', null, 'iPad: Regler am rechten Rand'), ' = Lautstärke aller Töne gleichzeitig (auch während sie laufen). Hochschieben = lauter, runter = leiser. Auf die Prozentzahl tippen = zurück auf 100 %.'))),
     sec('Ein-Knopf-Modus (WEITER) & Tasten', true,
       h('p', null, 'Einschalten: ', h('b', null, 'BEARBEITEN → Einstellungen → Ein-Knopf-Modus'), '. Dann gibt es unten den grünen ', h('b', null, 'WEITER'), '-Knopf. Jeder Druck spielt den nächsten Kasten (Reihenfolge wie im Ordner). Der Ton hört am Ende von selbst auf, es läuft nichts automatisch weiter. Der nächste Kasten ist grün umrandet.'),
       h('table', { class: 'keys' },
