@@ -6,6 +6,9 @@ Eingescannte Rezepte – automatisch sortiert und schnell gefunden.
 
 > Im Ordner `theater/` liegt außerdem die eigenständige Theater-App **Bühnenton** (Töne abspielen und ausblenden):
 > https://simon338-bot.github.io/Essenapp/theater/ – siehe [theater/README.md](theater/README.md).
+>
+> Im Ordner `probenplan/` liegt die **Probenplanung** für die Theatergruppe (Terminabfrage Dezember bis Februar):
+> https://simon338-bot.github.io/Essenapp/probenplan/ – siehe [probenplan/EINRICHTUNG.md](probenplan/EINRICHTUNG.md).
 
 ## So funktioniert's
 
