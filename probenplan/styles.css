@@ -313,6 +313,55 @@ div.empty p { margin: 6px 0 0; }
   .bar-admin .save-state { display: none; }
 }
 
+
+/* ---------- Leitung: Pläne, Formulare, Diagramm ---------- */
+.backlink { border: 0; background: none; padding: 0; color: color-mix(in srgb, var(--stage-ink) 75%, transparent); font-size: 13px; font-weight: 600; min-height: 28px; }
+.backlink:hover { color: var(--stage-ink); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; }
+.card h3 { font-size: 18px; }
+.form-grid { display: flex; flex-direction: column; gap: 8px; }
+.form-grid label { font-weight: 600; font-size: 14px; margin-top: 4px; }
+.form-grid .btn-primary { align-self: flex-start; margin-top: 6px; }
+.hint { margin: 0; color: var(--ink-2); font-size: 13px; }
+select, textarea {
+  font: inherit; font-size: 16px; padding: 11px 12px; border-radius: 10px; width: 100%;
+  border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+}
+textarea { font-size: 14px; line-height: 1.45; resize: vertical; }
+.code-row { display: flex; gap: 8px; align-items: center; }
+.code-row input { flex: 1; min-width: 0; letter-spacing: .1em; text-transform: uppercase; font-weight: 600; }
+.month-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.month-row > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.newplan > summary { cursor: pointer; font-family: var(--font-display); font-weight: 800; font-size: 18px; list-style: none; }
+.newplan > summary::-webkit-details-marker { display: none; }
+.newplan[open] > summary { margin-bottom: 10px; }
+.plan-card .pname { font-size: 19px; font-family: var(--font-display); font-weight: 800; }
+.plan-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.code { letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+.danger-zone { border-color: color-mix(in srgb, var(--no) 45%, var(--line)); }
+.danger-zone .btn-ghost { color: var(--no); align-self: flex-start; }
+
+.chart-card { display: flex; flex-direction: column; gap: 12px; }
+.chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.lg { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-left: 6px; vertical-align: -1px; }
+.lg-y { background: var(--yes); } .lg-n { background: var(--no); } .lg-all { background: var(--spot); }
+.chart-month { display: flex; flex-direction: column; gap: 4px; }
+.chart-label { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.bars { display: grid; gap: 2px; align-items: end; }
+.barcol { border: 0; background: none; padding: 0; display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; }
+.stack {
+  height: 84px; display: flex; flex-direction: column; justify-content: flex-end;
+  background: var(--surface-2); border-radius: 3px; overflow: hidden;
+}
+.barcol.we .stack { background: color-mix(in srgb, var(--surface-2) 70%, var(--line)); }
+.sn { background: color-mix(in srgb, var(--no) 70%, transparent); }
+.sy { background: var(--yes); }
+.barcol.all .sy { background: var(--spot); }
+.barcol.sel .stack { box-shadow: 0 0 0 2px var(--ink); }
+.blabel { font-size: 9px; line-height: 1; text-align: center; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .blabel:not(.show) { visibility: hidden; } }
+.chart-detail { margin: 0; font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+
 /* ---------- Meldung ---------- */
 #toast {
   position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translate(-50%, 20px);

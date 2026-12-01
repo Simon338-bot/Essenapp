@@ -1,7 +1,7 @@
 /* =========================================================
    Probenplanung – Terminabfrage für die Theatergruppe
    Mitspieler: Code + Name eingeben, Tage antippen.
-   Leitung (#leitung): Gruppencode + Leitungs-PIN → Auswertung.
+   Leitung (#leitung): Leitungs-PIN → eigene Probenpläne anlegen und auswerten.
    Speicher: Firebase Realtime Database (REST), ohne Bibliotheken.
    ========================================================= */
 'use strict';
@@ -40,17 +40,24 @@
   const WD_PLURAL = ['Montage', 'Dienstage', 'Mittwoche', 'Donnerstage', 'Freitage', 'Samstage', 'Sonntage'];
   const HOLIDAYS = { '12-24': 'Heiligabend', '12-25': 'Weihnachten', '12-26': 'Stephanitag', '12-31': 'Silvester', '01-01': 'Neujahr', '01-06': 'Hl. 3 Könige' };
   const pad = (n) => String(n).padStart(2, '0');
-  const MONTHS = CFG.MONTHS.map(([y, m]) => {
-    const days = [];
-    const n = new Date(y, m, 0).getDate();
-    for (let d = 1; d <= n; d++) {
-      const wd = (new Date(y, m - 1, d).getDay() + 6) % 7;
-      days.push({ iso: `${y}-${pad(m)}-${pad(d)}`, y, m, d, wd, hol: HOLIDAYS[`${pad(m)}-${pad(d)}`] || '' });
-    }
-    return { y, m, label: `${MONTH_NAMES[m - 1]} ${y}`, days };
-  });
-  const DAYS = MONTHS.flatMap((mo) => mo.days);
-  const DAY_BY_ISO = Object.fromEntries(DAYS.map((d) => [d.iso, d]));
+  let MONTHS = [], DAYS = [], DAY_BY_ISO = {}, TITLE = CFG.TITLE;
+  function setPlan(title, months) {
+    TITLE = title || 'Probenplanung';
+    MONTHS = (months || []).map(([y, m]) => {
+      const days = [];
+      const n = new Date(y, m, 0).getDate();
+      for (let d = 1; d <= n; d++) {
+        const wd = (new Date(y, m - 1, d).getDay() + 6) % 7;
+        days.push({ iso: `${y}-${pad(m)}-${pad(d)}`, y, m, d, wd, hol: HOLIDAYS[`${pad(m)}-${pad(d)}`] || '' });
+      }
+      return { y, m, label: `${MONTH_NAMES[m - 1]} ${y}`, days };
+    });
+    DAYS = MONTHS.flatMap((mo) => mo.days);
+    DAY_BY_ISO = Object.fromEntries(DAYS.map((d) => [d.iso, d]));
+  }
+  setPlan(CFG.TITLE, CFG.MONTHS);
+  const monthName = ([y, m]) => `${MONTH_NAMES[m - 1]} ${y}`;
+  const monthRange = (months) => (!months || !months.length ? '' : months.length === 1 ? monthName(months[0]) : `${monthName(months[0])} bis ${monthName(months[months.length - 1])}`);
   const now = new Date();
   const TODAY = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   const dayLong = (d) => `${WD_LONG[d.wd]}, ${d.d}. ${MONTH_NAMES[d.m - 1]}`;
@@ -77,21 +84,36 @@
         one: (id) => req('/m/' + id + '.json', { cache: 'no-store' }),
         patch: (id, obj, keepalive) => req('/m/' + id + '.json', { method: 'PATCH', body: JSON.stringify(obj), keepalive: !!keepalive }),
         remove: (id) => req('/m/' + id + '.json', { method: 'DELETE' }),
+        get: (path) => req('/' + path + '.json', { cache: 'no-store' }),
+        put: (path, val) => req('/' + path + '.json', { method: 'PUT', body: JSON.stringify(val) }),
+        delPath: (path) => req('/' + path + '.json', { method: 'DELETE' }),
+        wipe: () => req('.json', { method: 'DELETE' }),
       };
     }
-    const K = 'pp-local-db-' + key;
+    // Testmodus: alles im Browser dieses Geräts
+    const K = 'pp-local-' + key;
     const read = () => LS.get(K) || {};
+    const write = (r) => LS.set(K, r);
+    const getPath = (o, parts) => parts.reduce((c, p) => (c && c[p] !== undefined ? c[p] : null), o);
     return {
       remote: false,
-      all: async () => read(),
-      one: async (id) => read()[id] || null,
-      patch: async (id, obj) => {
-        const db = read(); const m = db[id] || {};
-        for (const [p, v] of Object.entries(obj)) applyPath(m, p.split('/'), v);
-        db[id] = m; LS.set(K, db);
-      },
-      remove: async (id) => { const db = read(); delete db[id]; LS.set(K, db); },
+      all: async () => read().m || {},
+      one: async (id) => getPath(read(), ['m', id]),
+      patch: async (id, obj) => { const r = read(); for (const [p, v] of Object.entries(obj)) applyPath(r, ['m', id, ...p.split('/')], v); write(r); },
+      remove: async (id) => { const r = read(); applyPath(r, ['m', id], null); write(r); },
+      get: async (path) => getPath(read(), path.split('/')),
+      put: async (path, val) => { const r = read(); applyPath(r, path.split('/'), val); write(r); },
+      delPath: async (path) => { const r = read(); applyPath(r, path.split('/'), null); write(r); },
+      wipe: async () => LS.del(K),
     };
+  }
+  // Code → Plan (Titel, Monate). Der allererste Plan hat noch keine gespeicherten Angaben und steht in config.js.
+  async function resolvePlan(code) {
+    const key = (await sha256('pp-data:' + code)).slice(0, 24);
+    const meta = await makeStore(key).get('meta');
+    if (meta && meta.months) return { key, title: meta.title, months: meta.months };
+    if ((await sha256('pp-check:' + code)) === CFG.GROUP_CHECK) return { key, title: CFG.TITLE, months: CFG.MONTHS };
+    return null;
   }
   const testBanner = () => (CFG.DB_URL ? '' : `<p class="banner">Testmodus: Einträge bleiben nur auf diesem Gerät. Die gemeinsame Speicherung ist noch nicht verbunden.</p>`);
 
@@ -99,8 +121,8 @@
   function route() {
     clearInterval(adminTimer);
     if (location.hash === '#leitung') {
-      const s = LS.get('pp-admin');
-      if (s && s.key) showAdmin(s.key); else showAdminLogin();
+      const s = LS.get('pp-lead');
+      if (s && s.listKey) showAdminHome(); else showAdminLogin();
     } else {
       const s = LS.get('pp-session');
       if (s && s.key && s.id) showCalendar(s); else showLogin();
@@ -112,13 +134,13 @@
   //  Anmeldung Mitspieler
   // =========================================================
   function showLogin(prefillName = '') {
-    document.title = `Probenplanung · ${CFG.TITLE}`;
+    document.title = 'Probenplanung';
     $app.innerHTML = `
       <main class="login">
         <div class="login-card">
-          <p class="eyebrow">Probenplanung</p>
-          <h1>${esc(CFG.TITLE)}</h1>
-          <p class="lead">Trag für ${esc(MONTHS.map((m) => MONTH_NAMES[m.m - 1]).join(', ').replace(/, ([^,]*)$/, ' und $1'))} ein, wann du zur Probe kommen kannst. Das dauert ungefähr zwei Minuten.</p>
+          <p class="eyebrow">Theater</p>
+          <h1>Probenplanung</h1>
+          <p class="lead">Gib den Code aus der Nachricht und deinen Namen ein. Danach trägst du ein, wann du zur Probe kommen kannst. Das dauert ungefähr zwei Minuten.</p>
           ${testBanner()}
           <form id="loginForm" novalidate>
             <label for="code">Gruppencode</label>
@@ -140,10 +162,14 @@
       err.hidden = true;
       if (!code) return showErr('Bitte gib den Gruppencode ein.');
       if (name.length < 2) return showErr('Bitte gib deinen Namen ein, damit die Leitung weiß, wer du bist.');
-      if ((await sha256('pp-check:' + code)) !== CFG.GROUP_CHECK) return showErr('Dieser Code stimmt nicht. Schau nochmal in die Nachricht oder frag die Spielleitung.');
       const btn = form.querySelector('button'); btn.disabled = true; btn.textContent = 'Einen Moment …';
       try {
-        const key = (await sha256('pp-data:' + code)).slice(0, 24);
+        const plan = await resolvePlan(code);
+        if (!plan) {
+          btn.disabled = false; btn.textContent = 'Weiter zum Kalender';
+          return showErr('Dieser Code stimmt nicht. Schau nochmal in die Nachricht oder frag die Spielleitung.');
+        }
+        const key = plan.key;
         const store = makeStore(key);
         const all = await store.all();
         const existing = Object.entries(all).find(([, m]) => m && normName(m.name) === normName(name));
@@ -153,7 +179,7 @@
           id = newId();
           await store.patch(id, { name, u: Date.now() });
         }
-        const session = { key, id, name: existing ? existing[1].name : name };
+        const session = { key, id, name: existing ? existing[1].name : name, title: plan.title, months: plan.months };
         LS.set('pp-session', session);
         showCalendar(session);
       } catch (ex) {
@@ -171,9 +197,15 @@
 
   async function showCalendar(session) {
     const store = makeStore(session.key);
+    setPlan(session.title || CFG.TITLE, session.months || CFG.MONTHS);
     cal = { session, store, days: {}, brush: 'y', undo: [], pending: {}, flushTimer: 0, saving: false, failed: false };
     $app.innerHTML = `<main class="loading"><p>Kalender wird geladen …</p></main>`;
     try {
+      const meta = await store.get('meta');
+      if (meta && meta.months) {
+        session.title = meta.title; session.months = meta.months; LS.set('pp-session', session);
+        setPlan(meta.title, meta.months);
+      }
       const me = await store.one(session.id);
       if (!me) { // Eintrag wurde gelöscht (z. B. von der Leitung) → neu anlegen
         await store.patch(session.id, { name: session.name, u: Date.now() });
@@ -196,7 +228,7 @@
         <div class="bar-inner">
           <div class="bar-top">
             <div class="who">
-              <p class="eyebrow">Probenplanung · ${esc(CFG.TITLE)}</p>
+              <p class="eyebrow">Probenplanung · ${esc(TITLE)}</p>
               <p class="hello">Hallo ${esc(session.name.split(' ')[0])}</p>
             </div>
             <div class="bar-actions">
@@ -486,22 +518,23 @@
   //  Leitung
   // =========================================================
   let adminTimer = 0;
+  const leadStore = () => makeStore((LS.get('pp-lead') || {}).listKey);
+  const lead = { plans: {} };
+
   function showAdminLogin() {
-    document.title = `Leitung · ${CFG.TITLE}`;
+    document.title = 'Spielleitung · Probenplanung';
     $app.innerHTML = `
       <main class="login">
         <div class="login-card">
           <p class="eyebrow">Spielleitung</p>
-          <h1>Auswertung</h1>
-          <p class="lead">Nur für die Leitung: Hier siehst du, wer an welchen Tagen kann.</p>
+          <h1>Probenpläne</h1>
+          <p class="lead">Nur für die Leitung: Probenpläne erstellen und sehen, wer wann kann.</p>
           ${testBanner()}
           <form id="adminForm" novalidate>
-            <label for="acode">Gruppencode</label>
-            <input id="acode" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
             <label for="apin">Leitungs-PIN</label>
             <input id="apin" type="password" autocomplete="current-password" autocapitalize="characters" required>
             <p class="form-error" id="aErr" hidden></p>
-            <button class="btn btn-primary" type="submit">Auswertung öffnen</button>
+            <button class="btn btn-primary" type="submit">Anmelden</button>
           </form>
         </div>
         <a class="quiet-link" href="#">Zurück zum Eintragen</a>
@@ -510,33 +543,219 @@
     const err = document.getElementById('aErr');
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const code = normCode(form.acode.value);
       const pin = normCode(form.apin.value);
-      const ok = (await sha256('pp-check:' + code)) === CFG.GROUP_CHECK && (await sha256('pp-admin:' + pin)) === CFG.ADMIN_CHECK;
-      if (!ok) { err.textContent = 'Gruppencode oder PIN stimmt nicht.'; err.hidden = false; return; }
-      const key = (await sha256('pp-data:' + code)).slice(0, 24);
-      LS.set('pp-admin', { key });
-      showAdmin(key);
+      if ((await sha256('pp-admin:' + pin)) !== CFG.ADMIN_CHECK) { err.textContent = 'Die PIN stimmt nicht.'; err.hidden = false; return; }
+      LS.set('pp-lead', { listKey: (await sha256('pp-adminlist:' + pin)).slice(0, 24) });
+      showAdminHome();
     });
   }
 
-  const adm = { tab: 'best', need: null, onlyAll: false, members: [], loadedAt: 0, confirmDel: null };
+  // ---------- Monatsauswahl ----------
+  function monthChoices(extra = []) {
+    const list = [];
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 2);
+    for (let i = 0; i < 27; i++) { list.push([d.getFullYear(), d.getMonth() + 1]); d.setMonth(d.getMonth() + 1); }
+    extra.forEach((x) => { if (!list.some((l) => l[0] === x[0] && l[1] === x[1])) list.push(x); });
+    return list.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  }
+  const ym = ([y, m]) => `${y}-${pad(m)}`;
+  const monthSelect = (id, selected, choices) => `<select id="${id}">${choices.map((c) => `<option value="${ym(c)}"${selected && ym(c) === ym(selected) ? ' selected' : ''}>${monthName(c)}</option>`).join('')}</select>`;
+  function monthsBetween(fromVal, toVal) {
+    let [y, m] = fromVal.split('-').map(Number);
+    const [ty, tm] = toVal.split('-').map(Number);
+    const out = [];
+    while ((y < ty || (y === ty && m <= tm)) && out.length < 13) { out.push([y, m]); m++; if (m > 12) { m = 1; y++; } }
+    return out;
+  }
 
-  async function showAdmin(key) {
-    document.title = `Leitung · ${CFG.TITLE}`;
-    adm.store = makeStore(key);
+  // ---------- Nachricht für die Gruppe ----------
+  function groupMessage(p) {
+    const link = location.origin + location.pathname;
+    return `Hallo zusammen! 🎭
+Bitte tragt ein, an welchen Tagen ihr zur Probe kommen könnt (${monthRange(p.months)}):
+
+${link}
+
+Code: ${p.code}
+Dann euren Vor- und Nachnamen eingeben.
+
+So geht's schnell:
+- Oben „Kann“ oder „Kann nicht“ wählen und die Tage antippen
+- Unter „Schnell ausfüllen“ z. B. alle Dienstage auf einmal setzen
+- Uhrzeit (z. B. „erst ab 18 Uhr“): Tag lange gedrückt halten
+Alles wird automatisch gespeichert. Danke!`;
+  }
+  function copyText(text) {
+    const done = () => toast('Kopiert – jetzt z. B. in WhatsApp einfügen');
+    const fallback = () => {
+      const dlg = document.getElementById('copyDialog');
+      if (!dlg) return;
+      const ta = dlg.querySelector('textarea');
+      ta.value = text;
+      dlg.showModal();
+      ta.focus(); ta.select();
+    };
+    try { navigator.clipboard.writeText(text).then(done, fallback); } catch { fallback(); }
+  }
+  const copyDialogHtml = `
+    <dialog id="copyDialog" class="sheet">
+      <form method="dialog">
+        <h3>Nachricht kopieren</h3>
+        <p class="hint">Text markieren und kopieren:</p>
+        <textarea readonly rows="10"></textarea>
+        <div class="dlg-actions"><button class="btn btn-primary" type="submit">Schließen</button></div>
+      </form>
+    </dialog>`;
+
+  // ---------- Übersicht aller Pläne ----------
+  async function showAdminHome() {
+    clearInterval(adminTimer);
+    document.title = 'Spielleitung · Probenplanung';
     $app.innerHTML = `
       <header class="bar bar-admin">
         <div class="bar-inner">
           <div class="bar-top">
             <div class="who">
-              <p class="eyebrow">Spielleitung · ${esc(CFG.TITLE)}</p>
-              <p class="hello">Auswertung</p>
+              <p class="eyebrow">Spielleitung</p>
+              <p class="hello">Deine Probenpläne</p>
+            </div>
+            <div class="bar-actions">
+              <button class="btn btn-ghost btn-sm" id="alogout" type="button">Abmelden</button>
+            </div>
+          </div>
+        </div>
+      </header>
+      <main class="admin">
+        ${testBanner()}
+        <section id="plans"><p class="loading">Wird geladen …</p></section>
+        <section id="newPlan"></section>
+      </main>
+      ${copyDialogHtml}`;
+    document.getElementById('alogout').onclick = () => { LS.del('pp-lead'); location.hash = ''; };
+    let plans;
+    try { plans = (await leadStore().get('plans')) || {}; } catch {
+      document.getElementById('plans').innerHTML = `<p class="empty">Keine Verbindung zum Speicher.</p><button class="btn btn-primary" id="retryHome" type="button">Nochmal versuchen</button>`;
+      document.getElementById('retryHome').onclick = showAdminHome;
+      return;
+    }
+    lead.plans = plans;
+    const list = Object.entries(plans).map(([key, p]) => ({ key, ...p })).sort((a, b) => (b.created || 0) - (a.created || 0));
+    const plansEl = document.getElementById('plans');
+    plansEl.innerHTML = list.length ? `
+      <ul class="plist">
+        ${list.map((p) => `
+          <li class="prow plan-card">
+            <div class="prow-head">
+              <div>
+                <p class="pname">${esc(p.title)}</p>
+                <p class="pmeta">${esc(monthRange(p.months))}</p>
+                <p class="pmeta">Code <strong class="code">${esc(p.code)}</strong> · <span data-count="${esc(p.key)}">…</span></p>
+              </div>
+              <button class="btn btn-primary btn-sm" type="button" data-open="${esc(p.key)}">Auswertung öffnen</button>
+            </div>
+            <div class="plan-actions"><button class="btn btn-soft btn-sm" type="button" data-copy="${esc(p.key)}">Nachricht für die Gruppe kopieren</button></div>
+          </li>`).join('')}
+      </ul>` : `<div class="empty"><h2>Noch kein Probenplan</h2><p>Erstelle unten deinen ersten Plan.</p></div>`;
+    plansEl.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => showAdmin({ key: b.dataset.open, ...plans[b.dataset.open] })));
+    plansEl.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copyText(groupMessage(plans[b.dataset.copy]))));
+    renderNewPlan(!list.length);
+    // Anzahl Personen je Plan nachladen
+    list.forEach((p) => {
+      makeStore(p.key).all().then((m) => {
+        const el = document.querySelector(`[data-count="${p.key}"]`);
+        if (!el) return;
+        setPlan(p.title, p.months);
+        const people = Object.values(m).filter((x) => x && x.name);
+        const fertig = people.filter((x) => DAYS.every((d) => x.d && x.d[d.iso] && x.d[d.iso].s)).length;
+        el.textContent = `${people.length} ${people.length === 1 ? 'Person' : 'Personen'}, ${fertig} fertig`;
+      }).catch(() => {});
+    });
+  }
+
+  const CODE_WORDS = ['BUEHNE', 'PROBE', 'VORHANG', 'APPLAUS', 'KULISSE', 'SZENE', 'PREMIERE', 'REQUISITE', 'KOSTUEM', 'SPOT'];
+  const suggestCode = () => CODE_WORDS[Math.floor(Math.random() * CODE_WORDS.length)] + (10 + Math.floor(Math.random() * 90));
+
+  function renderNewPlan(first) {
+    const el = document.getElementById('newPlan');
+    const choices = monthChoices(first ? CFG.MONTHS : []);
+    const now = new Date();
+    const defFrom = first ? CFG.MONTHS[0] : [now.getFullYear(), now.getMonth() + 1];
+    const defTo = first ? CFG.MONTHS[CFG.MONTHS.length - 1] : (() => { const d = new Date(now.getFullYear(), now.getMonth() + 2, 1); return [d.getFullYear(), d.getMonth() + 1]; })();
+    el.innerHTML = `
+      <details class="card newplan"${first ? ' open' : ''}>
+        <summary>+ Neuen Probenplan erstellen</summary>
+        <form id="planForm" class="form-grid" novalidate>
+          <label for="pTitle">Name des Plans</label>
+          <input id="pTitle" maxlength="60" placeholder="z. B. Stückname" value="${first ? esc(CFG.TITLE) : ''}" autocomplete="off">
+          <label for="pCode">Gruppencode für die Mitspieler</label>
+          <div class="code-row">
+            <input id="pCode" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="z. B. VORHANG24">
+            <button type="button" class="btn btn-soft btn-sm" id="suggest">Vorschlag</button>
+          </div>
+          <p class="hint">Nur Buchstaben und Zahlen, mindestens 4 Zeichen.</p>
+          <div class="month-row">
+            <div><label for="pFrom">Von</label>${monthSelect('pFrom', defFrom, choices)}</div>
+            <div><label for="pTo">Bis</label>${monthSelect('pTo', defTo, choices)}</div>
+          </div>
+          <p class="form-error" id="pErr" hidden></p>
+          <button class="btn btn-primary" type="submit">Plan erstellen</button>
+          <p class="hint">Du hast schon einen Plan von vorher? Gib einfach seinen bisherigen Gruppencode ein. Die Einträge bleiben erhalten.</p>
+        </form>
+      </details>`;
+    document.getElementById('suggest').onclick = () => { document.getElementById('pCode').value = suggestCode(); };
+    const form = document.getElementById('planForm');
+    const err = document.getElementById('pErr');
+    const showErr = (m) => { err.textContent = m; err.hidden = false; };
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      const title = form.pTitle.value.trim().replace(/\s+/g, ' ').slice(0, 60);
+      const code = normCode(form.pCode.value);
+      const from = form.pFrom.value, to = form.pTo.value;
+      if (!title) return showErr('Bitte gib dem Plan einen Namen.');
+      if (!/^[A-Z0-9ÄÖÜ]{4,20}$/.test(code)) return showErr('Der Code braucht mindestens 4 Zeichen, nur Buchstaben und Zahlen.');
+      if (from > to) return showErr('„Bis“ muss nach „Von“ liegen.');
+      const months = monthsBetween(from, to);
+      if (months.length > 12) return showErr('Bitte höchstens 12 Monate auswählen.');
+      if ((await sha256('pp-admin:' + code)) === CFG.ADMIN_CHECK) return showErr('Nimm einen anderen Code als deine Leitungs-PIN.');
+      const key = (await sha256('pp-data:' + code)).slice(0, 24);
+      if (lead.plans[key]) return showErr(`Diesen Code hat schon dein Plan „${lead.plans[key].title}“.`);
+      const btn = form.querySelector('button[type=submit]'); btn.disabled = true;
+      try {
+        const store = makeStore(key);
+        const existing = await store.get('meta');
+        const meta = existing && existing.months ? existing : { title, months, created: Date.now() };
+        if (!(existing && existing.months)) await store.put('meta', meta);
+        await leadStore().put('plans/' + key, { code, title: meta.title, months: meta.months, created: meta.created || Date.now() });
+        toast(existing && existing.months ? 'Bestehenden Plan übernommen' : 'Probenplan erstellt');
+        showAdminHome();
+      } catch {
+        btn.disabled = false;
+        showErr('Keine Verbindung zum Speicher. Versuch es nochmal.');
+      }
+    });
+  }
+
+  // ---------- Auswertung eines Plans ----------
+  const adm = { tab: 'best', need: null, onlyAll: false, members: [], loadedAt: 0, confirmDel: null };
+
+  async function showAdmin(plan) {
+    clearInterval(adminTimer);
+    Object.assign(adm, { plan, tab: 'best', need: null, known: null, members: [], loadedAt: 0, confirmDel: null, chartIso: null, confirmPlanDel: false });
+    setPlan(plan.title, plan.months);
+    document.title = `Auswertung · ${TITLE}`;
+    adm.store = makeStore(plan.key);
+    $app.innerHTML = `
+      <header class="bar bar-admin">
+        <div class="bar-inner">
+          <div class="bar-top">
+            <div class="who">
+              <button type="button" class="backlink" id="back">← Alle Probenpläne</button>
+              <p class="hello" id="planTitle">${esc(TITLE)}</p>
             </div>
             <div class="bar-actions">
               <span class="save-state" id="loadedAt"></span>
               <button class="btn btn-ghost btn-sm" id="reload" type="button">Aktualisieren</button>
-              <button class="btn btn-ghost btn-sm" id="alogout" type="button">Abmelden</button>
             </div>
           </div>
           <nav class="tabs" role="tablist">
@@ -544,6 +763,7 @@
             <button type="button" role="tab" data-tab="days">Alle Tage</button>
             <button type="button" role="tab" data-tab="table">Tabelle</button>
             <button type="button" role="tab" data-tab="people">Personen</button>
+            <button type="button" role="tab" data-tab="settings">Einstellungen</button>
           </nav>
         </div>
       </header>
@@ -551,13 +771,85 @@
         ${testBanner()}
         <section class="need" id="need"></section>
         <div id="adminBody"><p class="loading">Wird geladen …</p></div>
-      </main>`;
+      </main>
+      ${copyDialogHtml}`;
+    document.getElementById('back').onclick = () => showAdminHome();
     document.getElementById('reload').onclick = () => loadAdmin(true);
-    document.getElementById('alogout').onclick = () => { LS.del('pp-admin'); clearInterval(adminTimer); location.hash = ''; };
-    document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { adm.tab = b.dataset.tab; renderAdmin(); }));
+    document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { adm.tab = b.dataset.tab; adm.confirmPlanDel = false; renderAdmin(); window.scrollTo(0, 0); }));
     await loadAdmin();
-    clearInterval(adminTimer);
-    adminTimer = setInterval(() => { if (document.visibilityState === 'visible') loadAdmin(); }, 60000);
+    adminTimer = setInterval(() => { if (document.visibilityState === 'visible' && adm.tab !== 'settings') loadAdmin(); }, 60000);
+  }
+
+  function renderSettings() {
+    const p = adm.plan;
+    const choices = monthChoices(p.months);
+    return `
+      <h2 class="sec">Einstellungen</h2>
+      <form id="setForm" class="card form-grid" novalidate>
+        <label for="sTitle">Name des Plans</label>
+        <input id="sTitle" maxlength="60" value="${esc(p.title)}" autocomplete="off">
+        <div class="month-row">
+          <div><label for="sFrom">Von</label>${monthSelect('sFrom', p.months[0], choices)}</div>
+          <div><label for="sTo">Bis</label>${monthSelect('sTo', p.months[p.months.length - 1], choices)}</div>
+        </div>
+        <p class="hint">Gruppencode: <strong class="code">${esc(p.code)}</strong>. Für einen anderen Code erstellst du einen neuen Plan.</p>
+        <p class="form-error" id="sErr" hidden></p>
+        <button class="btn btn-primary" type="submit">Speichern</button>
+      </form>
+      <section class="card form-grid">
+        <h3>Nachricht für die Gruppe</h3>
+        <textarea id="msgText" readonly rows="11">${esc(groupMessage(p))}</textarea>
+        <button class="btn btn-soft" type="button" id="copyMsg">Nachricht kopieren</button>
+      </section>
+      <section class="card form-grid danger-zone">
+        <h3>Plan löschen</h3>
+        <p class="hint">Löscht den Plan mit allen Einträgen aller Mitspieler. Das lässt sich nicht rückgängig machen.</p>
+        ${adm.confirmPlanDel
+          ? `<div class="del-confirm"><button class="btn btn-danger" type="button" id="delPlanYes">Ja, endgültig löschen</button><button class="btn btn-ghost" type="button" id="delPlanNo">Abbrechen</button></div>`
+          : `<button class="btn btn-ghost" type="button" id="delPlan">Plan löschen</button>`}
+      </section>`;
+  }
+
+  function wireSettings() {
+    const p = adm.plan;
+    const form = document.getElementById('setForm');
+    const err = document.getElementById('sErr');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      const title = form.sTitle.value.trim().replace(/\s+/g, ' ').slice(0, 60);
+      const from = form.sFrom.value, to = form.sTo.value;
+      if (!title) { err.textContent = 'Bitte gib dem Plan einen Namen.'; err.hidden = false; return; }
+      if (from > to) { err.textContent = '„Bis“ muss nach „Von“ liegen.'; err.hidden = false; return; }
+      const months = monthsBetween(from, to);
+      if (months.length > 12) { err.textContent = 'Bitte höchstens 12 Monate auswählen.'; err.hidden = false; return; }
+      const created = p.created || Date.now();
+      try {
+        await adm.store.put('meta', { title, months, created });
+        await leadStore().put('plans/' + p.key, { code: p.code, title, months, created });
+        Object.assign(p, { title, months, created });
+        setPlan(title, months);
+        document.getElementById('planTitle').textContent = title;
+        document.title = `Auswertung · ${title}`;
+        toast('Gespeichert');
+        renderAdmin();
+      } catch { err.textContent = 'Keine Verbindung zum Speicher. Versuch es nochmal.'; err.hidden = false; }
+    });
+    document.getElementById('copyMsg').onclick = () => copyText(groupMessage(p));
+    const del = document.getElementById('delPlan');
+    if (del) del.onclick = () => { adm.confirmPlanDel = true; renderAdmin(); };
+    const no = document.getElementById('delPlanNo');
+    if (no) no.onclick = () => { adm.confirmPlanDel = false; renderAdmin(); };
+    const yes = document.getElementById('delPlanYes');
+    if (yes) yes.onclick = async () => {
+      yes.disabled = true;
+      try {
+        await adm.store.wipe();
+        await leadStore().delPath('plans/' + p.key);
+        toast('Plan gelöscht');
+        showAdminHome();
+      } catch { yes.disabled = false; toast('Konnte nicht löschen – keine Verbindung'); }
+    };
   }
 
   async function loadAdmin(manual) {
@@ -571,7 +863,7 @@
       else adm.members.forEach((m) => { if (!adm.known || !adm.known.has(m.id)) adm.need.add(m.id); });
       adm.known = new Set(adm.members.map((m) => m.id));
       adm.loadedAt = Date.now();
-      renderAdmin();
+      if (adm.tab !== 'settings' || manual) renderAdmin();
       if (manual) toast('Aktualisiert');
     } catch {
       toast('Keine Verbindung zum Speicher');
@@ -608,6 +900,7 @@
     if (la) la.textContent = adm.loadedAt ? `Stand ${new Date(adm.loadedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : '';
     const body = document.getElementById('adminBody');
     const needEl = document.getElementById('need');
+    if (adm.tab === 'settings') { needEl.hidden = true; body.innerHTML = renderSettings(); wireSettings(); return; }
     if (!adm.members.length) {
       needEl.innerHTML = '';
       body.innerHTML = `<div class="empty"><h2>Noch keine Einträge</h2><p>Sobald jemand den Code eingibt und Tage antippt, erscheint er hier. Schick deiner Gruppe den Link und den Gruppencode.</p></div>`;
@@ -636,6 +929,11 @@
     else if (adm.tab === 'table') body.innerHTML = renderTable(people);
     else body.innerHTML = renderPeople();
 
+    body.querySelectorAll('[data-bar]').forEach((b) => b.addEventListener('click', () => {
+      adm.chartIso = b.dataset.bar;
+      body.querySelectorAll('[data-bar]').forEach((x) => x.classList.toggle('sel', x === b));
+      document.getElementById('chartDetail').innerHTML = chartDetail(adm.chartIso, people);
+    }));
     const only = document.getElementById('onlyAll');
     if (only) only.onchange = () => { adm.onlyAll = only.checked; renderAdmin(); };
     body.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
@@ -665,12 +963,47 @@
         </div>
       </article>`;
     return `
+      ${renderChart(people)}
       ${missingTotal.length ? `<p class="notice">Noch nicht fertig ausgefüllt: ${missingTotal.map((m) => `<strong>${esc(m.name)}</strong> (${filledCount(m)}/${DAYS.length})`).join(', ')}. Offene Tage zählen hier nicht als „kann“.</p>` : ''}
       <h2 class="sec">${people.length === 1 ? 'Diese Person kann' : 'Alle Ausgewählten können'} <span class="count">${all.length} Tage</span></h2>
       ${all.length ? `<div class="best-grid">${all.map((s) => card(s, 'all')).join('')}</div>` : `<p class="empty">Bisher gibt es keinen Tag, an dem alle Ausgewählten können.</p>`}
       ${people.length > 1 ? `
         <h2 class="sec">Nur eine Person fehlt <span class="count">${almost.length} Tage</span></h2>
         ${almost.length ? `<div class="best-grid">${almost.map((s) => card(s, 'almost')).join('')}</div>` : `<p class="empty">Keine solchen Tage.</p>`}` : ''}`;
+  }
+
+  function chartDetail(iso, people) {
+    if (!iso || !DAY_BY_ISO[iso]) return 'Tippe auf einen Balken, um zu sehen, wer an dem Tag kann.';
+    const s = dayStats(DAY_BY_ISO[iso], people);
+    return `<span><strong>${esc(dayLong(s.d))}</strong>${s.d.hol ? ` · ${esc(s.d.hol)}` : ''}: ${s.yes.length} von ${people.length} können.</span>
+      <span class="names">${nameList(s.yes, 'y')}${nameList(s.no, 'n')}${nameList(s.none, 'o')}</span>`;
+  }
+
+  function renderChart(people) {
+    const n = people.length;
+    return `
+      <section class="card chart-card">
+        <div class="chart-head">
+          <h2 class="sec">Überblick</h2>
+          <p class="legend"><span class="lg lg-y"></span>können <span class="lg lg-n"></span>können nicht <span class="lg lg-all"></span>alle können</p>
+        </div>
+        ${MONTHS.map((mo) => `
+          <div class="chart-month">
+            <p class="chart-label">${MONTH_NAMES[mo.m - 1]}</p>
+            <div class="bars" style="grid-template-columns:repeat(${mo.days.length},minmax(0,1fr))">
+              ${mo.days.map((d) => {
+                const s = dayStats(d, people);
+                const y = s.yes.length, no = s.no.length;
+                const all = n > 0 && y === n;
+                return `<button type="button" class="barcol${all ? ' all' : ''}${d.wd > 4 ? ' we' : ''}${adm.chartIso === d.iso ? ' sel' : ''}" data-bar="${d.iso}" aria-label="${dayShort(d)}: ${y} von ${n} können">
+                  <span class="stack"><span class="sn" style="height:${n ? (no / n * 100).toFixed(1) : 0}%"></span><span class="sy" style="height:${n ? (y / n * 100).toFixed(1) : 0}%"></span></span>
+                  <span class="blabel${d.wd === 0 || d.d === 1 ? ' show' : ''}">${d.d}</span>
+                </button>`;
+              }).join('')}
+            </div>
+          </div>`).join('')}
+        <p class="chart-detail" id="chartDetail">${chartDetail(adm.chartIso, people)}</p>
+      </section>`;
   }
 
   function renderDays(people) {
