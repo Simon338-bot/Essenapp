@@ -212,6 +212,9 @@
         await store.patch(session.id, { name: session.name, u: Date.now() });
       } else {
         cal.days = me.d || {};
+        for (const [iso, v] of Object.entries(cal.days)) { // „Kann nicht“ gibt es nicht mehr: leer = kann nicht
+          if (v && v.s === 'n') { if (v.t) cal.days[iso] = { t: v.t }; else delete cal.days[iso]; }
+        }
         if (me.name && me.name !== session.name) { session.name = me.name; LS.set('pp-session', session); }
       }
     } catch {
@@ -237,12 +240,10 @@
               <button class="btn btn-ghost btn-sm" id="logout" type="button">Abmelden</button>
             </div>
           </div>
-          <div class="progress" aria-hidden="true"><span id="progressFill"></span></div>
           <div class="toolrow">
             <div class="brushes" role="radiogroup" aria-label="Was trägst du ein?">
               <button type="button" role="radio" class="brush brush-y" data-brush="y"><span class="mark">✓</span>Kann</button>
               <button type="button" role="radio" class="brush brush-m" data-brush="m"><span class="mark">!</span>Notfalls</button>
-              <button type="button" role="radio" class="brush brush-n" data-brush="n"><span class="mark">✕</span>Kann nicht</button>
               <button type="button" role="radio" class="brush brush-t" data-brush="t"><span class="mark">✎</span>Uhrzeit</button>
             </div>
             <button type="button" class="undo" id="undo" disabled aria-label="Rückgängig" title="Rückgängig">↶</button>
@@ -276,8 +277,7 @@
           <div class="seg" role="radiogroup" aria-label="Kannst du an diesem Tag?">
             <button type="button" class="seg-btn seg-y" data-s="y">✓ Kann</button>
             <button type="button" class="seg-btn seg-m" data-s="m">! Notfalls</button>
-            <button type="button" class="seg-btn seg-n" data-s="n">✕ Kann nicht</button>
-            <button type="button" class="seg-btn seg-o" data-s="">offen</button>
+            <button type="button" class="seg-btn seg-o" data-s="">Kann nicht</button>
           </div>
           <label for="dlgNote">Notiz, z. B. Uhrzeit (freiwillig)</label>
           <input id="dlgNote" maxlength="80" placeholder="z. B. erst ab 18 Uhr" autocomplete="off">
@@ -304,11 +304,10 @@
     setSaveState();
   }
 
-  const BRUSH_WORD = { y: 'Kann', m: 'Notfalls', n: 'Kann nicht' };
+  const BRUSH_WORD = { y: 'Kann', m: 'Notfalls' };
   const BRUSH_HINT = {
-    y: 'Tippe auf jeden Tag, an dem du <strong>kannst</strong>.',
+    y: 'Tippe auf jeden Tag, an dem du <strong>kannst</strong>. Tage ohne Eintrag zählen als „kann nicht“.',
     m: 'Tippe auf Tage, an denen du eigentlich etwas vorhast, es aber <strong>im Notfall absagen</strong> könntest.',
-    n: 'Tippe auf jeden Tag, an dem du <strong>nicht kannst</strong>.',
   };
   function setBrush(b) {
     cal.brush = b;
@@ -318,13 +317,13 @@
     const rest = document.getElementById('fillRest');
     if (b === 't') {
       hint.innerHTML = 'Tippe auf einen Tag, um eine <strong>Uhrzeit oder Notiz</strong> einzutragen, z. B. „erst ab 18 Uhr“.';
-      lbl.textContent = 'Zum schnellen Ausfüllen oben „Kann“ oder „Kann nicht“ wählen.';
+      lbl.textContent = 'Zum schnellen Ausfüllen oben „Kann“ oder „Notfalls“ wählen.';
       document.querySelector('.quick').classList.add('is-off');
     } else {
       const word = BRUSH_WORD[b];
       hint.innerHTML = `${BRUSH_HINT[b]} Nochmal tippen löscht. Lange drücken öffnet die Notiz.`;
       lbl.innerHTML = `Jeden dieser Wochentage auf <strong class="w-${b}">${word}</strong> setzen:`;
-      rest.textContent = `Alle noch offenen Tage auf „${word}“ setzen`;
+      rest.textContent = `Alle übrigen Tage auf „${word}“ setzen`;
       document.querySelector('.quick').classList.remove('is-off');
     }
   }
@@ -407,7 +406,7 @@
       if (!cur || !cur.s) map[d.iso] = { s: cal.brush, ...(cur && cur.t ? { t: cur.t } : {}) };
     });
     const n = change(map);
-    if (n) toast(`${n} offene Tage auf „${BRUSH_WORD[cal.brush]}“ gesetzt`);
+    if (n) toast(`${n} übrige Tage auf „${BRUSH_WORD[cal.brush]}“ gesetzt`);
   }
 
   function paintDay(iso) {
@@ -425,28 +424,15 @@
   }
 
   function updateSummary() {
-    const filled = DAYS.filter((d) => cal.days[d.iso] && cal.days[d.iso].s).length;
-    const total = DAYS.length;
-    document.getElementById('progressFill').style.width = (filled / total * 100) + '%';
+    const cnt = (days, st) => days.filter((d) => cal.days[d.iso] && cal.days[d.iso].s === st).length;
     MONTHS.forEach((mo) => {
-      const f = mo.days.filter((d) => cal.days[d.iso] && cal.days[d.iso].s).length;
+      const y = cnt(mo.days, 'y'), m = cnt(mo.days, 'm');
       const el = document.querySelector(`[data-month="${mo.y}-${mo.m}"]`);
-      el.textContent = f === mo.days.length ? 'fertig' : `${f} von ${mo.days.length}`;
-      el.classList.toggle('is-done', f === mo.days.length);
+      el.textContent = y || m ? `${y} kann${m ? ` · ${m} notfalls` : ''}` : '';
     });
-    const done = document.getElementById('done');
-    const open = total - filled;
-    if (open === 0) {
-      done.innerHTML = `<h2>Fertig, danke!</h2><p>Alle ${total} Tage sind eingetragen und gespeichert. Du kannst jederzeit über denselben Link zurückkommen und etwas ändern.</p>`;
-    } else {
-      done.innerHTML = `<h2>Noch ${open} ${open === 1 ? 'Tag' : 'Tage'} offen</h2><p>Jede Änderung wird sofort gespeichert. Du kannst jederzeit über denselben Link zurückkommen.</p><button type="button" class="btn btn-soft" id="jumpOpen">Zum ersten offenen Tag</button>`;
-      document.getElementById('jumpOpen').onclick = () => {
-        const first = DAYS.find((d) => !(cal.days[d.iso] && cal.days[d.iso].s));
-        const el = document.querySelector(`.day[data-iso="${first.iso}"]`);
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1400);
-      };
-    }
+    const y = cnt(DAYS, 'y'), m = cnt(DAYS, 'm');
+    document.getElementById('done').innerHTML = `<h2>${y || m ? 'Danke!' : 'Noch nichts eingetragen'}</h2>
+      <p>${y || m ? `Du kannst an ${y} ${y === 1 ? 'Tag' : 'Tagen'}${m ? `, notfalls an ${m} weiteren` : ''}. ` : ''}Alles wird sofort gespeichert. Tage ohne Eintrag zählen als „kann nicht“. Du kannst jederzeit über denselben Link zurückkommen und etwas ändern.</p>`;
   }
 
   // ---------- Speichern ----------
@@ -676,8 +662,7 @@ Alles wird automatisch gespeichert. Danke!`;
         if (!el) return;
         setPlan(p.title, p.months);
         const people = Object.values(m).filter((x) => x && x.name);
-        const fertig = people.filter((x) => DAYS.every((d) => x.d && x.d[d.iso] && x.d[d.iso].s)).length;
-        el.textContent = `${people.length} ${people.length === 1 ? 'Person' : 'Personen'}, ${fertig} fertig`;
+        el.textContent = `${people.length} ${people.length === 1 ? 'Person hat' : 'Personen haben'} eingetragen`;
       }).catch(() => {});
     });
   }
@@ -899,7 +884,7 @@ Alles wird automatisch gespeichert. Danke!`;
     people.forEach((m) => {
       const v = m.d[d.iso];
       const entry = { name: m.name, t: v && v.t ? v.t : '' };
-      if (v && v.s === 'y') yes.push(entry); else if (v && v.s === 'm') maybe.push(entry); else if (v && v.s === 'n') no.push(entry); else none.push(entry);
+      if (v && v.s === 'y') yes.push(entry); else if (v && v.s === 'm') maybe.push(entry); else none.push(entry); // leer (oder altes „kann nicht“) = kann nicht
     });
     return { d, yes, maybe, no, none };
   }
@@ -963,7 +948,6 @@ Alles wird automatisch gespeichert. Danke!`;
     const all = stats.filter((s) => s.yes.length === people.length);
     const withMaybe = stats.filter((s) => s.maybe.length > 0 && s.yes.length + s.maybe.length === people.length);
     const almost = people.length > 1 ? stats.filter((s) => s.yes.length + s.maybe.length === people.length - 1) : [];
-    const missingTotal = adm.members.filter((m) => adm.need.has(m.id) && filledCount(m) < DAYS.length);
     const card = (s, kind) => `
       <article class="best-card ${kind}">
         <div class="best-date"><span class="bd-wd">${WD[s.d.wd]}</span><span class="bd-d">${s.d.d}.</span><span class="bd-m">${MONTH_NAMES[s.d.m - 1].slice(0, 3)}</span></div>
@@ -977,7 +961,6 @@ Alles wird automatisch gespeichert. Danke!`;
       </article>`;
     return `
       ${renderChart(people)}
-      ${missingTotal.length ? `<p class="notice">Noch nicht fertig ausgefüllt: ${missingTotal.map((m) => `<strong>${esc(m.name)}</strong> (${filledCount(m)}/${DAYS.length})`).join(', ')}. Offene Tage zählen hier nicht als „kann“.</p>` : ''}
       <h2 class="sec">${people.length === 1 ? 'Diese Person kann' : 'Alle Ausgewählten können'} <span class="count">${all.length} Tage</span></h2>
       ${all.length ? `<div class="best-grid">${all.map((s) => card(s, 'all')).join('')}</div>` : `<p class="empty">Bisher gibt es keinen Tag, an dem alle Ausgewählten können.</p>`}
       <h2 class="sec">Alle können, wenn jemand etwas absagt <span class="count">${withMaybe.length} Tage</span></h2>
@@ -1000,7 +983,7 @@ Alles wird automatisch gespeichert. Danke!`;
       <section class="card chart-card">
         <div class="chart-head">
           <h2 class="sec">Überblick</h2>
-          <p class="legend"><span class="lg lg-y"></span>können <span class="lg lg-m"></span>notfalls <span class="lg lg-n"></span>können nicht <span class="lg lg-all"></span>alle können</p>
+          <p class="legend"><span class="lg lg-y"></span>können <span class="lg lg-m"></span>notfalls <span class="lg lg-all"></span>alle können</p>
         </div>
         ${MONTHS.map((mo) => `
           <div class="chart-month">
@@ -1041,7 +1024,7 @@ Alles wird automatisch gespeichert. Danke!`;
             </li>`;
           }).join('')}</ol>` : `<p class="empty">Keine passenden Tage in diesem Monat.</p>`}`;
       }).join('')}
-      <p class="legend"><span class="nm y">kann</span><span class="nm m">notfalls</span><span class="nm n">kann nicht</span><span class="nm o">noch keine Angabe</span></p>`;
+      <p class="legend"><span class="nm y">kann</span><span class="nm m">notfalls</span><span class="nm o">kann nicht</span></p>`;
   }
 
   function renderTable(people) {
@@ -1055,8 +1038,8 @@ Alles wird automatisch gespeichert. Danke!`;
             ${people.map((m) => `<tr><th class="mname" scope="row">${esc(m.name)}</th>${mo.days.map((d) => {
               const v = m.d[d.iso];
               const s = v && v.s;
-              const title = `${m.name}, ${dayShort(d)}: ${s ? STATUS_WORD[s] : 'keine Angabe'}${v && v.t ? ' – ' + v.t : ''}`;
-              return `<td class="c-${s || 'o'}${v && v.t ? ' c-note' : ''}" title="${esc(title)}">${{ y: '✓', m: '!', n: '✕' }[s] || ''}</td>`;
+              const title = `${m.name}, ${dayShort(d)}: ${s === 'y' || s === 'm' ? STATUS_WORD[s] : 'kann nicht'}${v && v.t ? ' – ' + v.t : ''}`;
+              return `<td class="c-${s === 'y' || s === 'm' ? s : 'o'}${v && v.t ? ' c-note' : ''}" title="${esc(title)}">${{ y: '✓', m: '!' }[s] || ''}</td>`;
             }).join('')}</tr>`).join('')}
             <tr class="sum"><th class="mname" scope="row">Können</th>${mo.days.map((d) => {
               const y = people.filter((m) => st(m, d.iso) === 'y').length;
@@ -1072,18 +1055,16 @@ Alles wird automatisch gespeichert. Danke!`;
       <h2 class="sec">Mitspieler <span class="count">${adm.members.length}</span></h2>
       <ul class="plist">
         ${adm.members.map((m) => {
-          const f = filledCount(m);
           const y = DAYS.filter((d) => st(m, d.iso) === 'y').length;
           const mb = DAYS.filter((d) => st(m, d.iso) === 'm').length;
           const notes = DAYS.filter((d) => m.d[d.iso] && m.d[d.iso].t);
           return `<li class="prow">
             <div class="prow-head">
-              <div><p class="pname">${esc(m.name)}</p><p class="pmeta">${f === DAYS.length ? '<span class="pill pill-ok">fertig</span>' : `<span class="pill">${f} von ${DAYS.length} Tagen</span>`} · kann an ${y} Tagen${mb ? `, notfalls an ${mb}` : ''} · zuletzt ${timeAgo(m.u)}</p></div>
+              <div><p class="pname">${esc(m.name)}</p><p class="pmeta">Kann an <strong>${y}</strong> Tagen${mb ? `, notfalls an <strong>${mb}</strong>` : ''} · zuletzt ${timeAgo(m.u)}</p></div>
               ${adm.confirmDel === m.id
                 ? `<div class="del-confirm"><button type="button" class="btn btn-danger btn-sm" data-del="${esc(m.id)}">Wirklich entfernen</button><button type="button" class="btn btn-ghost btn-sm" data-keep>Behalten</button></div>`
                 : `<button type="button" class="btn btn-ghost btn-sm" data-del="${esc(m.id)}">Entfernen</button>`}
             </div>
-            <div class="progress small" aria-hidden="true"><span style="width:${f / DAYS.length * 100}%"></span></div>
             ${notes.length ? `<p class="pnotes">${notes.map((d) => `<span>${dayShort(DAY_BY_ISO[d.iso])}: ${esc(m.d[d.iso].t)}</span>`).join('')}</p>` : ''}
           </li>`;
         }).join('')}
