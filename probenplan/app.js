@@ -135,6 +135,7 @@
   //  Anmeldung Mitspieler
   // =========================================================
   function showLogin(prefillName = '') {
+    document.body.classList.remove('wide');
     document.title = 'Probenplanung';
     $app.innerHTML = `
       <main class="login">
@@ -605,6 +606,7 @@ Alles wird automatisch gespeichert. Danke!`;
 
   // ---------- Übersicht aller Pläne ----------
   async function showAdminHome() {
+    document.body.classList.remove('wide');
     clearInterval(adminTimer);
     document.title = 'Spielleitung · Probenplanung';
     $app.innerHTML = `
@@ -890,6 +892,7 @@ Alles wird automatisch gespeichert. Danke!`;
   }
 
   function renderAdmin() {
+    document.body.classList.toggle('wide', adm.tab === 'table');
     document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === adm.tab)));
     const la = document.getElementById('loadedAt');
     if (la) la.textContent = adm.loadedAt ? `Stand ${new Date(adm.loadedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : '';
@@ -1047,7 +1050,7 @@ Alles wird automatisch gespeichert. Danke!`;
             }).join('')}</tr>
           </tbody>
         </table>
-      </div>`).join('') + `<p class="legend">Kleiner Punkt in der Ecke = Notiz vorhanden (mit der Maus darüberfahren). Grün markiert: alle Ausgewählten können.</p>`;
+      </div>`).join('') + `<p class="legend">Kleiner Punkt in der Ecke = Notiz vorhanden (lesen unter „Alle Tage“). Grün markiert: alle Ausgewählten können.</p>`;
   }
 
   function renderPeople() {

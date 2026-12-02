@@ -301,12 +301,12 @@ div.empty p { margin: 6px 0 0; }
 .nm.o { background: var(--surface-2); color: var(--ink-2); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--ink-2); margin: 0; align-items: center; }
 .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-.matrix { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
-.matrix th, .matrix td { border-bottom: 1px solid var(--line); text-align: center; min-width: 28px; height: 30px; padding: 0 2px; }
-.matrix thead th { font-weight: 700; line-height: 1.1; padding: 4px 2px; }
-.matrix thead th span { display: block; font-weight: 500; color: var(--ink-2); font-size: 10px; }
+.matrix { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; width: 100%; min-width: 640px; table-layout: fixed; }
+.matrix th, .matrix td { border-bottom: 1px solid var(--line); text-align: center; height: 30px; padding: 0; overflow: hidden; }
+.matrix thead th { font-weight: 700; line-height: 1.1; padding: 4px 0; font-size: 11px; }
+.matrix thead th span { display: block; font-weight: 500; color: var(--ink-2); font-size: 9px; }
 .matrix th.we { background: var(--surface-2); }
-.matrix .mname { position: sticky; left: 0; background: var(--surface); text-align: left; padding: 0 10px; white-space: nowrap; font-weight: 600; z-index: 1; border-right: 1px solid var(--line); max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.matrix .mname { position: sticky; left: 0; background: var(--surface); text-align: left; padding: 0 8px; white-space: nowrap; font-weight: 600; z-index: 1; border-right: 1px solid var(--line); width: 86px; overflow: hidden; text-overflow: ellipsis; }
 .matrix td { position: relative; font-weight: 700; }
 .c-y { background: var(--yes-bg); color: var(--yes); }
 .c-m { background: var(--maybe-bg); color: var(--maybe); }
@@ -387,3 +387,6 @@ textarea { font-size: 14px; line-height: 1.45; resize: vertical; }
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+
+/* Tabelle: ganze Bildschirmbreite nutzen, damit alle Tage eines Monats auf einmal zu sehen sind */
+body.wide .admin, body.wide .bar-admin .bar-inner { max-width: 1400px; }
