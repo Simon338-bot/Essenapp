@@ -6,6 +6,9 @@ QR-Plakat zum Ausdrucken: **https://simon338-bot.github.io/Essenapp/fundus/plaka
 ## So funktioniert's
 
 - Am Eingang hängt das QR-Plakat. Wer es scannt, landet in der Galerie und kann nur **ansehen**.
+- Teile werden in jeder Kategorie **nach Farbe sortiert** (schwarz, grau, braun, rot, orange, gelb, grün, türkis,
+  blau, lila, pink/rosa, beige, weiß, dann bunt/gemustert). Die Farbe wird aus dem Namen gelesen („Pullunder
+  dunkelblau“), sonst aus dem Feld „Farbe“. Über die **Regenbogen-Leiste** oben wischt man direkt zu einer Farbe.
 - Kategorien → Unterkategorien → Teile (z. B. *Kostüme › Herren › Pullunder & Westen*), oben gibt es eine Suche.
 - Ein Teil antippen: Fotos, Tabelle mit Größe, Farbe, Material, Merkmale, Waschen & Pflege, Getragen in,
   Standort, Zustand, Inventar-Nr., Notizen und eigenen Feldern.

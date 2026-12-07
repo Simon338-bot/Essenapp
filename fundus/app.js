@@ -100,6 +100,35 @@
   const catEmoji = (c) => (c && c.e) || (EMOJI_RULES.find(([re]) => re.test(fold(c?.n || ''))) || [])[1] || '✨';
   function hueOf(s) { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) % 360; return h; }
 
+  // ---------- Farben (Regenbogen-Reihenfolge: schwarz … weiß) ----------
+  const COLORS = [
+    { n: 'schwarz', hex: '#141414', w: ['schwarz', 'anthrazit', 'black'] },
+    { n: 'grau', hex: '#8a8a8a', w: ['grau', 'silber', 'grey', 'gray', 'meliert'] },
+    { n: 'braun', hex: '#7a4b2a', w: ['braun', 'schoko', 'cognac', 'camel', 'karamell', 'kaffee', 'mokka', 'rost'] },
+    { n: 'rot', hex: '#d0202e', w: ['rot', 'bordeaux', 'weinrot', 'kirsch', 'burgund', 'scharlach', 'koralle'] },
+    { n: 'orange', hex: '#f08a1c', w: ['orange', 'kupfer', 'terrakotta', 'apricot', 'lachs'] },
+    { n: 'gelb', hex: '#f2cf1d', w: ['gelb', 'gold', 'senf', 'ocker', 'zitrone', 'honig'] },
+    { n: 'grün', hex: '#2f9a45', w: ['gruen', 'oliv', 'khaki', 'mint', 'tanne', 'flaschengruen', 'smaragd', 'lindgruen'] },
+    { n: 'türkis', hex: '#1fb3b0', w: ['tuerkis', 'petrol', 'aqua', 'cyan'] },
+    { n: 'blau', hex: '#2456c9', w: ['blau', 'navy', 'marine', 'jeans', 'denim', 'royal', 'azur', 'kobalt'] },
+    { n: 'lila', hex: '#7b3fb5', w: ['lila', 'violett', 'flieder', 'aubergine', 'lavendel', 'purpur', 'pflaume'] },
+    { n: 'pink', hex: '#e8559a', w: ['pink', 'rosa', 'magenta', 'altrosa', 'fuchsia', 'rose', 'beere'] },
+    { n: 'beige', hex: '#d9c4a0', w: ['beige', 'creme', 'sand', 'ecru', 'natur', 'champagner', 'hautfarben', 'nude', 'taupe'] },
+    { n: 'weiß', hex: '#ffffff', w: ['weiss', 'elfenbein', 'white', 'offwhite'] },
+    { n: 'bunt', hex: 'conic-gradient(#d0202e,#f2cf1d,#2f9a45,#2456c9,#7b3fb5,#d0202e)', w: ['bunt', 'mehrfarbig', 'kariert', 'gestreift', 'gemustert', 'gebluemt', 'regenbogen', 'paisley', 'leo'] },
+  ];
+  const NO_COLOR = COLORS.length;
+  // Farbwort am Wortanfang oder nach hell/dunkel/…: „dunkelblau“, „Rotes Kleid“ – aber nicht „Karottenhose“
+  const COLOR_RE = COLORS.map((c) => new RegExp('(?:^|[^a-z]|hell|dunkel|pastell|knall|neon|tief|mittel|alt|zart|matt)(' + c.w.join('|') + ')'));
+  function colorIndexIn(text) {
+    const t = fold(text);
+    let best = NO_COLOR, pos = Infinity;
+    COLOR_RE.forEach((re, i) => { const m = re.exec(t); if (m) { const p = m.index + m[0].length - m[1].length; if (p < pos) { pos = p; best = i; } } });
+    return best;
+  }
+  const colorOf = (it) => { const a = colorIndexIn(it.n || ''); return a !== NO_COLOR ? a : colorIndexIn(it.f?.farbe || ''); };
+  const swatch = (i) => (i < NO_COLOR ? `<i class="sw" style="background:${COLORS[i].hex}" title="${COLORS[i].n}"></i>` : '');
+
   // =========================================================
   //  Speicher
   // =========================================================
@@ -240,7 +269,8 @@
   }
   function itemsIn(cid) {
     return Object.entries(S.items).filter(([, it]) => it.c === cid)
-      .sort(([, a], [, b]) => collator.compare(a.n || '', b.n || '')).map(([id]) => id);
+      .map(([id, it]) => [id, it, colorOf(it)])
+      .sort((a, b) => a[2] - b[2] || collator.compare(a[1].n || '', b[1].n || '')).map(([id]) => id);
   }
   function descendants(cid) {
     const out = [];
@@ -394,13 +424,13 @@
     const it = S.items[id];
     const sub = [it.f?.groesse && 'Gr. ' + it.f.groesse, it.f?.farbe].filter(Boolean).join(' · ');
     return `
-      <a class="tile" href="#/t/${id}">
+      <a class="tile" href="#/t/${id}" data-ci="${colorOf(it)}">
         <div class="ph ${it.pc ? '' : 'noimg'}">
           ${it.pc ? `<img data-thumb="${id}" alt="">` : ''}
           <span class="ph-emoji" aria-hidden="true">${catEmoji(S.cats[it.c])}</span>
           ${edit.key ? `<button type="button" class="dots" data-itemmenu="${id}" aria-label="Teil bearbeiten">⋯</button>` : ''}
         </div>
-        <div class="tile-label"><strong>${esc(it.n || 'Ohne Namen')}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</div>
+        <div class="tile-label"><strong>${swatch(colorOf(it))}${esc(it.n || 'Ohne Namen')}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</div>
       </a>`;
   }
   const fabFor = (cid) => (edit.key && cid ? `
@@ -441,9 +471,64 @@
       ${subs.length ? `<div class="cgrid">${subs.map(catTile).join('')}${edit.key ? addCatTile(cid) : ''}</div>`
         : edit.key ? `<button type="button" class="btn small ghost" data-addcat="${cid}">＋ Unterkategorie</button>` : ''}
       ${subs.length && its.length ? `<h2 class="section-title">Teile <span>${its.length}</span></h2>` : ''}
+      ${its.length > 1 ? colorBar(its) : ''}
       ${its.length ? `<div class="grid">${its.map(itemTile).join('')}</div>` : ''}
       ${!subs.length && !its.length ? `<div class="empty">${edit.key ? '<p>Noch keine Teile. Unten rechts auf <b>📷 Neues Teil</b> tippen.</p>' : '<p>Hier ist noch nichts eingetragen.</p>'}</div>` : ''}
     `, { fab: fabFor(cid) });
+    if (its.length > 1) wireColorBar();
+  }
+
+  // ---------- Regenbogen-Leiste: über die Farben wischen ----------
+  function colorBar(its) {
+    const present = new Set(its.map((id) => colorOf(S.items[id])));
+    const n = NO_COLOR - 1; // ohne „bunt“
+    const stops = COLORS.slice(0, n).map((c, i) => `${c.hex} ${(i / (n - 1) * 100).toFixed(1)}%`).join(', ');
+    return `
+      <div class="colorbar" role="slider" aria-label="Nach Farbe springen" tabindex="0">
+        <div class="cb-track" style="background:linear-gradient(90deg, ${stops})">
+          ${COLORS.slice(0, n).map((c, i) => (present.has(i) ? `<i class="cb-dot" style="left:${(i / (n - 1) * 100).toFixed(1)}%"></i>` : '')).join('')}
+        </div>
+        <div class="cb-bubble" hidden></div>
+        ${present.has(n) || present.has(NO_COLOR) ? `<button type="button" class="cb-rest" data-ci="${present.has(n) ? n : NO_COLOR}">${present.has(n) ? '🌈 bunt' : 'ohne Farbe'}</button>` : ''}
+      </div>`;
+  }
+  function wireColorBar() {
+    const bar = $app.querySelector('.colorbar');
+    if (!bar) return;
+    const top = $app.querySelector('.top');
+    bar.style.top = (top ? top.offsetHeight : 0) + 'px';
+    const track = bar.querySelector('.cb-track');
+    const bubble = bar.querySelector('.cb-bubble');
+    const n = NO_COLOR - 1;
+    const tiles = [...$app.querySelectorAll('.grid .tile[data-ci]')];
+    let last = -1, hideT;
+    function jump(ci, x) {
+      // erstes Teil mit dieser Farbe – sonst die nächste vorhandene
+      const t = tiles.find((el) => +el.dataset.ci >= ci) || tiles[tiles.length - 1];
+      const shown = +t.dataset.ci;
+      if (x !== undefined) {
+        bubble.hidden = false;
+        bubble.style.left = x + 'px';
+        bubble.innerHTML = `${swatch(ci)}${COLORS[ci] ? COLORS[ci].n : ''}${shown !== ci ? ` <small>→ ${COLORS[shown] ? COLORS[shown].n : 'ohne Farbe'}</small>` : ''}`;
+      }
+      if (shown === last) return;
+      last = shown;
+      const y = t.getBoundingClientRect().top + window.scrollY - (top ? top.offsetHeight : 0) - bar.offsetHeight - 12;
+      window.scrollTo({ top: y, behavior: 'smooth' });
+      if (navigator.vibrate) navigator.vibrate(5);
+    }
+    function at(e) {
+      const r = track.getBoundingClientRect();
+      const x = Math.min(Math.max(e.clientX - r.left, 0), r.width);
+      jump(Math.round((x / r.width) * (n - 1)), x);
+    }
+    let down = false;
+    track.addEventListener('pointerdown', (e) => { down = true; last = -1; track.setPointerCapture(e.pointerId); at(e); e.preventDefault(); });
+    track.addEventListener('pointermove', (e) => { if (down) at(e); });
+    const up = () => { down = false; clearTimeout(hideT); hideT = setTimeout(() => (bubble.hidden = true), 900); };
+    track.addEventListener('pointerup', up);
+    track.addEventListener('pointercancel', up);
+    bar.querySelector('.cb-rest')?.addEventListener('click', (e) => { last = -1; jump(+e.currentTarget.dataset.ci); });
   }
 
   // =========================================================
