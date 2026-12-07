@@ -39,6 +39,7 @@
 
   // ---------- Felder eines Teils ----------
   const FIELDS = [
+    { k: 'nummer', l: 'Inventar-Nr.', ph: 'wird automatisch vergeben' },
     { k: 'groesse', l: 'Größe', ph: 'z. B. 52, M, Kopfumfang 57 cm' },
     { k: 'farbe', l: 'Farbe', ph: 'z. B. dunkelblau' },
     { k: 'material', l: 'Material', ph: 'z. B. Wolle, Baumwolle' },
@@ -47,10 +48,20 @@
     { k: 'getragen', l: 'Getragen in', ph: 'Stücke / Produktionen, Rolle, Jahr', long: true },
     { k: 'standort', l: 'Standort im Fundus', ph: 'z. B. Regal 3, Kiste „Strick“' },
     { k: 'zustand', l: 'Zustand', ph: 'z. B. gut', list: ['neuwertig', 'sehr gut', 'gut', 'gebraucht', 'reparaturbedürftig', 'nur für die Bühne'] },
-    { k: 'nummer', l: 'Inventar-Nr.', ph: 'z. B. H-0123' },
     { k: 'notiz', l: 'Notizen', ph: 'alles Weitere', long: true },
   ];
   const MAX_PHOTOS = 4;
+  // Fortlaufende Inventarnummer: 01, 02, 03 … (höchste vorhandene Zahl + 1)
+  function nextNummer(exceptId) {
+    let max = 0;
+    for (const [id, it] of Object.entries(S.items)) {
+      if (id === exceptId) continue;
+      const m = String(it.f?.nummer || '').trim().match(/^0*(\d+)$/);
+      if (m) max = Math.max(max, +m[1]);
+    }
+    return String(max + 1).padStart(2, '0');
+  }
+  const nummerTaken = (nr, exceptId) => Object.entries(S.items).some(([id, it]) => id !== exceptId && String(it.f?.nummer || '').trim() === nr);
 
   // ---------- Startkategorien (werden beim ersten Anmelden angelegt) ----------
   const SEED = [
@@ -65,6 +76,27 @@
     ['Schuhe', ['Damenschuhe', 'Herrenschuhe', 'Kinderschuhe', 'Stiefel', 'Allgemein']],
     ['Accessoires', ['Brillen', 'Schmuck', 'Taschen', 'Gürtel & Hosenträger', 'Handschuhe', 'Schals & Tücher', 'Krawatten & Fliegen', 'Fächer & Schirme']],
   ];
+
+  // ---------- Emojis für Kategorien ----------
+  const EMOJI_RULES = [
+    [/damenschuh|pumps|absatz/, '👠'], [/herrenschuh/, '👞'], [/kinderschuh|turnschuh|sneaker/, '👟'], [/stiefel/, '👢'], [/schuh/, '👞'],
+    [/kinder/, '🧸'], [/non.?binaer|divers|queer/, '🌈'], [/unisex|allgemein/, '👕'],
+    [/damen|frau/, '👗'], [/herren|maenner|mann/, '👔'],
+    [/kleid/, '👗'], [/rock|roecke/, '👗'], [/bluse|oberteil|top|shirt/, '👚'], [/hose|jeans/, '👖'],
+    [/pullunder|weste/, '🦺'], [/pullover|strick/, '🧶'], [/sakko|jackett|anzug|anzuege|frack|smoking/, '🤵'],
+    [/mantel|maentel|jacke/, '🧥'], [/hemd/, '👔'],
+    [/histor/, '🏰'], [/fantasie|maerchen|fee/, '🧚'], [/uniform|beruf/, '💂'],
+    [/kostuemteil|naeh/, '🧵'], [/kragen|rueschen/, '🎀'], [/korsett|mieder/, '🎀'], [/umhang|umhaenge|cape/, '🧛'],
+    [/schuerze/, '🧑‍🍳'], [/unterrock|petticoat|tutu/, '🩰'],
+    [/bunt/, '🌈'], [/bart|baerte|haarteil/, '🧔'], [/ohne ansatz/, '💁'], [/ansatz|peruecke/, '💇'],
+    [/wild/, '🤠'], [/muetze|kappe|cap/, '🧢'], [/krone|kopfschmuck|diadem/, '👑'], [/hut|huete/, '🎩'],
+    [/brille/, '👓'], [/schmuck|kette|ring/, '💍'], [/tasche/, '👜'], [/guertel|hosentraeger/, '🎗️'],
+    [/handschuh/, '🧤'], [/schal|tuch|tuecher/, '🧣'], [/krawatte|fliege/, '👔'], [/faecher|schirm/, '🌂'],
+    [/accessoire|zubehoer/, '💍'], [/requisit/, '🎭'], [/maske/, '🎭'],
+  ];
+  const EMOJI_CHOICES = ['👗', '👔', '👕', '👚', '👖', '🧥', '🦺', '🧶', '🤵', '👘', '🩱', '🩳', '🧸', '🌈', '🎭', '🧵', '🎀', '💇', '🧔', '🎩', '👒', '🤠', '🧢', '👑', '👞', '👠', '👡', '👢', '👟', '🩰', '👓', '🕶️', '💍', '📿', '👜', '👛', '🧤', '🧣', '🌂', '🏰', '🧚', '🧛', '💂', '🧙', '🦸', '🤡', '⚔️', '🎪', '✨', '📦'];
+  const catEmoji = (c) => (c && c.e) || (EMOJI_RULES.find(([re]) => re.test(fold(c?.n || ''))) || [])[1] || '✨';
+  function hueOf(s) { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) % 360; return h; }
 
   // =========================================================
   //  Speicher
@@ -196,6 +228,7 @@
   //  Zustand
   // =========================================================
   const cached = LS.get('fundus-cache') || {};
+  let pendingFiles = null;
   const S = { cats: cached.cats || {}, items: cached.items || {}, loaded: false, error: null };
   const edit = { key: (LS.get('fundus-edit') || {}).key || null };
 
@@ -269,7 +302,7 @@
   // =========================================================
   //  Seitengerüst
   // =========================================================
-  function frame(inner, { search = '' } = {}) {
+  function frame(inner, { search = '', fab = '' } = {}) {
     const banner = !remote
       ? '<p class="banner">Testmodus: Änderungen bleiben nur auf diesem Gerät.</p>'
       : S.error === 'locked'
@@ -277,22 +310,24 @@
         : S.error === 'offline' && !Object.keys(S.cats).length
           ? '<p class="banner">Keine Verbindung zum Fundus. Bitte Internet prüfen und neu laden.</p>' : '';
     $app.innerHTML = `
-      ${edit.key ? `<div class="editbar"><span>✏️ Bearbeitungsmodus</span><span class="editbar-actions"><a href="#/kategorien">Kategorien ordnen</a><button type="button" data-act="logout">Beenden</button></span></div>` : ''}
       <header class="top">
         <a class="brand" href="#/" aria-label="Zur Startseite">
           <img src="bilder/logo.svg" alt="${esc(CFG.THEATER)}" class="logo">
           <span class="brand-word">Fundus</span>
         </a>
         <form class="search" role="search">
-          <input type="search" name="q" placeholder="Suchen: Pullunder blau, Größe 52 …" value="${esc(search)}" aria-label="Im Fundus suchen" enterkeyhint="search">
+          <input type="search" name="q" placeholder="Suchen …" value="${esc(search)}" aria-label="Im Fundus suchen" enterkeyhint="search">
         </form>
+        ${edit.key ? `<button type="button" class="editpill" data-act="editmenu" aria-label="Bearbeitungsmodus">✏️ <span>Bearbeiten an</span><b class="saving" hidden></b></button>` : ''}
       </header>
       ${banner}
       <main id="main">${inner}</main>
       <footer class="foot">
         <span>${esc(CFG.THEATER)} · Fundus</span>
         ${edit.key ? '' : '<button type="button" class="lockbtn" data-act="login">🔒 Bearbeiten</button>'}
-      </footer>`;
+      </footer>
+      ${fab}`;
+    updateSaving();
     const form = $app.querySelector('.search');
     let t;
     const input = form.q;
@@ -310,17 +345,28 @@
           currentHash = location.hash;
         }
         doSearch();
-      }, 250);
+      }, 200);
     });
     $app.querySelector('[data-act="login"]')?.addEventListener('click', showLogin);
-    $app.querySelector('[data-act="logout"]')?.addEventListener('click', () => {
-      edit.key = null; LS.del('fundus-edit'); toast('Bearbeitungsmodus beendet.'); route();
-    });
+    $app.querySelector('[data-act="editmenu"]')?.addEventListener('click', () => sheet('Bearbeitungsmodus', [
+      ['🗂️ Kategorien ordnen', () => go('#/kategorien')],
+      ['🚪 Bearbeiten beenden', () => {
+        if (queue.n) return toast('Bitte warten, es wird noch gespeichert …');
+        edit.key = null; LS.del('fundus-edit'); toast('Bearbeitungsmodus beendet.'); route();
+      }],
+    ]));
+    $app.querySelectorAll('input[data-newitem]').forEach((inp) => inp.addEventListener('change', () => {
+      const files = [...inp.files];
+      inp.value = '';
+      if (!files.length) return;
+      pendingFiles = files;
+      go('#/neu/' + inp.dataset.newitem);
+    }));
     observeThumbs($app);
   }
 
   const crumbs = (cid, extra = '') => `
-    <nav class="crumbs" aria-label="Pfad"><a href="#/">Fundus</a>${pathOf(cid).map((id) => ` <span>›</span> <a href="#/k/${id}">${esc(S.cats[id].n)}</a>`).join('')}${extra}</nav>`;
+    <nav class="crumbs" aria-label="Pfad"><a href="#/">Fundus</a>${pathOf(cid).map((id) => `<span>›</span><a href="#/k/${id}">${esc(S.cats[id].n)}</a>`).join('')}${extra}</nav>`;
 
   function catTile(cid) {
     const c = S.cats[cid];
@@ -328,27 +374,35 @@
     const n = countIn(cid);
     const subs = children(cid).length;
     const meta = n ? `${n} ${n === 1 ? 'Teil' : 'Teile'}` : subs ? `${subs} Bereiche` : 'noch leer';
+    const hue = hueOf(c.n);
     return `
-      <a class="tile cat" href="#/k/${cid}" data-cat="${cid}">
-        <div class="ph ${cover ? '' : 'noimg'}">
-          ${cover ? `<img data-thumb="${cover}" alt="">` : ''}
-          <span class="ph-letter" aria-hidden="true">${esc((c.n || '?').slice(0, 1))}</span>
-        </div>
-        <div class="tile-label"><strong>${esc(c.n)}</strong><small>${meta}</small></div>
+      <a class="ctile ${cover ? 'has-img' : ''}" href="#/k/${cid}" style="--h:${hue}">
+        ${cover ? `<img data-thumb="${cover}" alt="">` : ''}
+        <span class="cemoji" aria-hidden="true">${catEmoji(c)}</span>
+        <span class="ctext"><strong>${esc(c.n)}</strong><small>${meta}</small></span>
+        ${edit.key ? `<button type="button" class="dots" data-catmenu="${cid}" aria-label="Kategorie bearbeiten">⋯</button>` : ''}
       </a>`;
   }
+  const addCatTile = (pid) => `
+      <button type="button" class="ctile add" data-addcat="${pid}">
+        <span class="cemoji" aria-hidden="true">＋</span>
+        <span class="ctext"><strong>${pid ? 'Unterkategorie' : 'Kategorie'}</strong><small>hinzufügen</small></span>
+      </button>`;
   function itemTile(id) {
     const it = S.items[id];
-    const sub = [it.f?.groesse && 'Gr. ' + it.f.groesse].filter(Boolean).join(' · ');
+    const sub = [it.f?.groesse && 'Gr. ' + it.f.groesse, it.f?.farbe].filter(Boolean).join(' · ');
     return `
-      <a class="tile item" href="#/t/${id}">
+      <a class="tile" href="#/t/${id}">
         <div class="ph ${it.pc ? '' : 'noimg'}">
           ${it.pc ? `<img data-thumb="${id}" alt="">` : ''}
-          <span class="ph-letter" aria-hidden="true">${esc((it.n || '?').slice(0, 1))}</span>
+          <span class="ph-emoji" aria-hidden="true">${catEmoji(S.cats[it.c])}</span>
+          ${edit.key ? `<button type="button" class="dots" data-itemmenu="${id}" aria-label="Teil bearbeiten">⋯</button>` : ''}
         </div>
         <div class="tile-label"><strong>${esc(it.n || 'Ohne Namen')}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</div>
       </a>`;
   }
+  const fabFor = (cid) => (edit.key && cid ? `
+      <label class="fab">📷 <span>Neues Teil</span><input type="file" accept="image/*" multiple hidden data-newitem="${cid}"></label>` : '');
 
   // =========================================================
   //  Startseite
@@ -360,13 +414,12 @@
     frame(`
       <section class="hero">
         <h1>Fundus</h1>
-        <p>Kostüme, Perücken, Hüte, Schuhe und Accessoires – einfach durchklicken.${total ? ` <span class="count">${total} Teile</span>` : ''}</p>
+        <p>Kostüme, Perücken, Hüte, Schuhe und Accessoires – einfach durchklicken.</p>
+        ${total ? `<span class="count">${total} ${total === 1 ? 'Teil' : 'Teile'} im Fundus</span>` : ''}
       </section>
-      ${top.length ? `<div class="grid cats">${top.map(catTile).join('')}</div>`
+      ${top.length || edit.key ? `<div class="cgrid">${top.map(catTile).join('')}${edit.key ? addCatTile('') : ''}</div>`
         : `<p class="empty">${S.loaded || S.error ? 'Hier ist noch nichts eingetragen.' : 'Lädt …'}</p>`}
-      ${edit.key ? `<div class="editrow"><button type="button" class="btn" data-act="addcat">+ Hauptkategorie</button></div>` : ''}
     `);
-    $app.querySelector('[data-act="addcat"]')?.addEventListener('click', () => addCategory(''));
   }
 
   // =========================================================
@@ -377,29 +430,18 @@
     document.title = `${c.n} · Fundus`;
     const subs = children(cid);
     const its = itemsIn(cid);
-    const canDelete = !subs.length && !its.length;
     frame(`
       ${crumbs(cid)}
-      <h1 class="page-title">${esc(c.n)}</h1>
-      ${edit.key ? `
-        <div class="editrow">
-          <a class="btn primary" href="#/neu/${cid}">+ Teil hinzufügen</a>
-          <button type="button" class="btn" data-act="addsub">+ Unterkategorie</button>
-          <button type="button" class="btn" data-act="rename">Umbenennen</button>
-          <button type="button" class="btn" data-act="move">Verschieben</button>
-          <button type="button" class="btn danger" data-act="delcat" ${canDelete ? '' : 'title="Nur leere Kategorien lassen sich löschen."'}>Löschen</button>
-        </div>` : ''}
-      ${subs.length ? `<div class="grid cats">${subs.map(catTile).join('')}</div>` : ''}
-      ${subs.length && its.length ? '<h2 class="section-title">Teile</h2>' : ''}
-      ${its.length ? `<div class="grid items">${its.map(itemTile).join('')}</div>` : ''}
-      ${!subs.length && !its.length ? '<p class="empty">Hier ist noch nichts eingetragen.</p>' : ''}
-    `);
-    if (!edit.key) return;
-    const q = (a) => $app.querySelector(`[data-act="${a}"]`);
-    q('addsub').addEventListener('click', () => addCategory(cid));
-    q('rename').addEventListener('click', () => renameCategory(cid));
-    q('move').addEventListener('click', () => moveCategory(cid));
-    q('delcat').addEventListener('click', () => deleteCategory(cid));
+      <div class="titlerow">
+        <h1 class="page-title"><span class="title-emoji">${catEmoji(c)}</span>${esc(c.n)}</h1>
+        ${edit.key ? `<button type="button" class="btn small" data-catmenu="${cid}">⋯ Kategorie</button>` : ''}
+      </div>
+      ${subs.length ? `<div class="cgrid">${subs.map(catTile).join('')}${edit.key ? addCatTile(cid) : ''}</div>`
+        : edit.key ? `<button type="button" class="btn small ghost" data-addcat="${cid}">＋ Unterkategorie</button>` : ''}
+      ${subs.length && its.length ? `<h2 class="section-title">Teile <span>${its.length}</span></h2>` : ''}
+      ${its.length ? `<div class="grid">${its.map(itemTile).join('')}</div>` : ''}
+      ${!subs.length && !its.length ? `<div class="empty">${edit.key ? '<p>Noch keine Teile. Unten rechts auf <b>📷 Neues Teil</b> tippen.</p>' : '<p>Hier ist noch nichts eingetragen.</p>'}</div>` : ''}
+    `, { fab: fabFor(cid) });
   }
 
   // =========================================================
@@ -465,7 +507,7 @@
         <div class="detail-media">
           <div class="mainphoto ph ${it.pc ? '' : 'noimg'}">
             ${it.pc ? `<img data-thumb="${id}" alt="${esc(it.n)}" class="big">` : ''}
-            <span class="ph-letter" aria-hidden="true">${esc((it.n || '?').slice(0, 1))}</span>
+            <span class="ph-emoji" aria-hidden="true">${catEmoji(S.cats[it.c])}</span>
           </div>
           <div class="strip"></div>
         </div>
@@ -478,10 +520,9 @@
           </div>
           ${edit.key ? `
           <div class="editrow">
-            <a class="btn" href="#/aendern/${id}">Bearbeiten</a>
-            <a class="btn" href="#/kopie/${id}" title="Neues Teil mit denselben Angaben, z. B. für andere Farbe">Kopie anlegen</a>
-            <button type="button" class="btn" data-act="cover">Als Titelbild der Kategorie</button>
-            <button type="button" class="btn danger" data-act="del">Löschen</button>
+            <a class="btn" href="#/aendern/${id}">✏️ Bearbeiten</a>
+            <a class="btn" href="#/kopie/${id}">⧉ Kopie</a>
+            <button type="button" class="btn" data-itemmenu="${id}">⋯ Mehr</button>
           </div>` : ''}
           <nav class="pager">
             ${prev ? `<a href="#/t/${prev}">‹ ${esc(S.items[prev].n)}</a>` : '<span></span>'}
@@ -513,16 +554,6 @@
       const b = e.currentTarget; b.disabled = true; const old = b.textContent; b.textContent = 'Wird erstellt …';
       try { await makePdf(id); } catch (err) { console.error(err); toast('Das Blatt konnte nicht erstellt werden.'); }
       b.disabled = false; b.textContent = old;
-    });
-    if (!edit.key) return;
-    q('del').addEventListener('click', async () => {
-      if (!confirm(`„${it.n}“ wirklich löschen?`)) return;
-      await save({ ['items/' + id]: null, ['photos/' + id]: null, ['thumbs/' + id]: null }, 'Gelöscht.');
-      go('#/k/' + it.c);
-    });
-    q('cover').addEventListener('click', async () => {
-      if (!it.pc) return toast('Dieses Teil hat noch kein Foto.');
-      await save({ ['cats/' + it.c + '/cover']: id }, 'Titelbild gesetzt.');
     });
   }
 
@@ -597,29 +628,47 @@
     });
   }
 
-  // ---------- Speichern mit Rückmeldung ----------
-  async function save(updates, okMsg) {
-    try {
-      await store.write(updates);
-      for (const [p, v] of Object.entries(updates)) {
-        const [kind, ...rest] = p.split('/');
-        if (kind === 'cats' || kind === 'items') applyLocal(S, p, v);
-        else if (kind === 'photos' || kind === 'thumbs') { /* Bilder: über Versionsnummer neu geladen */ }
-        void rest;
-      }
-      LS.set('fundus-cache', { cats: S.cats, items: S.items });
-      if (okMsg) toast(okMsg);
-      route();
-      return true;
-    } catch (e) {
+  // ---------- Speichern: sofort anzeigen, im Hintergrund schreiben ----------
+  const queue = { p: Promise.resolve(), n: 0 };
+  function updateSaving() {
+    const b = document.querySelector('.editpill .saving');
+    if (b) { b.hidden = !queue.n; b.textContent = queue.n ? 'speichert …' : ''; }
+  }
+  window.addEventListener('beforeunload', (e) => { if (queue.n) { e.preventDefault(); e.returnValue = ''; } });
+  function save(updates, okMsg, { render = true } = {}) {
+    for (const p of Object.keys(updates)) {
+      const kind = p.split('/')[0];
+      if (kind === 'cats' || kind === 'items' || p === 'cats' || p === 'items') applyLocal(S, p, updates[p]);
+    }
+    LS.set('fundus-cache', { cats: S.cats, items: S.items });
+    if (okMsg) toast(okMsg);
+    if (render) route();
+    queue.n++; updateSaving();
+    const job = queue.p.then(() => store.write(updates)).catch(async (e) => {
       console.warn(e);
       if (e.status === 401 || e.status === 403) {
         edit.key = null; LS.del('fundus-edit');
         toast('Der Code ist nicht mehr gültig. Bitte neu anmelden.');
-        route();
       } else toast(e.message && !e.status ? e.message : 'Speichern hat nicht geklappt. Internet prüfen und nochmal versuchen.');
-      throw e;
-    }
+      await refresh(true);
+      route();
+    }).finally(() => { queue.n--; updateSaving(); });
+    queue.p = job;
+    return job;
+  }
+
+  // ---------- Auswahlmenü (unten) ----------
+  function sheet(title, entries) {
+    dialog(`
+      <h2>${esc(title)}</h2>
+      <div class="sheet-list">${entries.map(([label, , cls], i) => `<button type="button" class="sheet-btn ${cls || ''}" data-i="${i}">${label}</button>`).join('')}</div>
+      <button type="button" class="sheet-btn cancel" data-close>Abbrechen</button>`, (d, close) => {
+      d.classList.add('as-sheet');
+      d.querySelector('.sheet-list').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-i]'); if (!b) return;
+        close(); entries[+b.dataset.i][1]();
+      });
+    });
   }
 
   // ---------- Kategorien bearbeiten ----------
@@ -632,7 +681,7 @@
     };
     SEED.forEach(([n, kids], i) => add(n, '', i, kids));
     const up = replace ? { cats } : Object.fromEntries(Object.entries(cats).map(([id, c]) => ['cats/' + id, c]));
-    try { await save(up, 'Startkategorien angelegt.'); } catch { /* schon gemeldet */ }
+    await save(up, 'Startkategorien angelegt.');
   }
   // Die erste Fassung der Startkategorien hatte „Kostüme › Herren/Damen …“ oben.
   // Solange noch kein Teil eingetragen ist, wird sie durch die neue Ordnung ersetzt.
@@ -650,32 +699,71 @@
     const sib = children(pid);
     return sib.length ? Math.max(...sib.map((id) => S.cats[id].o ?? 0)) + 1 : 0;
   }
-  function askText(title, value, cb, label = 'Name') {
+  // Neue Kategorie (cid = null) oder Name/Emoji ändern
+  function editCategory(cid, pid = '') {
+    const c = cid ? S.cats[cid] : { n: '', p: pid };
+    let emoji = c.e || '';
+    const title = cid ? 'Kategorie bearbeiten' : pid ? `Neue Unterkategorie in „${S.cats[pid]?.n}“` : 'Neue Kategorie';
     dialog(`
       <h2>${esc(title)}</h2>
       <form>
-        <label>${esc(label)}<input name="v" value="${esc(value)}" required maxlength="80"></label>
-        <div class="modal-actions"><button type="button" class="btn" data-close>Abbrechen</button><button class="btn primary">OK</button></div>
+        <label>Name<input name="n" value="${esc(c.n)}" required maxlength="60" placeholder="z. B. Kleider"></label>
+        <div class="emoji-head">Emoji <span class="emoji-now"></span> <button type="button" class="linkbtn" data-auto>automatisch</button></div>
+        <div class="emoji-grid">${EMOJI_CHOICES.map((e) => `<button type="button" data-e="${e}">${e}</button>`).join('')}</div>
+        <div class="modal-actions"><button type="button" class="btn" data-close>Abbrechen</button><button class="btn primary">${cid ? 'Speichern' : 'Anlegen'}</button></div>
       </form>`, (d, close) => {
       const f = d.querySelector('form');
-      f.v.focus(); f.v.select();
-      f.addEventListener('submit', (e) => { e.preventDefault(); const v = f.v.value.trim().replace(/\s+/g, ' '); if (v) { close(); cb(v); } });
+      const now = d.querySelector('.emoji-now');
+      const paint = () => {
+        now.textContent = emoji || catEmoji({ n: f.n.value });
+        d.querySelectorAll('[data-e]').forEach((b) => b.classList.toggle('on', b.dataset.e === emoji));
+        d.querySelector('[data-auto]').classList.toggle('on', !emoji);
+      };
+      paint();
+      f.n.addEventListener('input', paint);
+      d.querySelector('.emoji-grid').addEventListener('click', (e) => { const b = e.target.closest('[data-e]'); if (b) { emoji = b.dataset.e; paint(); } });
+      d.querySelector('[data-auto]').addEventListener('click', () => { emoji = ''; paint(); });
+      if (!cid) f.n.focus();
+      f.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const n = f.n.value.trim().replace(/\s+/g, ' ');
+        if (!n) return;
+        close();
+        if (cid) save({ ['cats/' + cid + '/n']: n, ['cats/' + cid + '/e']: emoji || null }, 'Gespeichert.');
+        else save({ ['cats/c' + newId()]: { n, p: pid, o: nextOrder(pid), ...(emoji ? { e: emoji } : {}) } }, 'Kategorie angelegt.');
+      });
     });
   }
-  function addCategory(pid) {
-    askText(pid ? `Neue Unterkategorie in „${S.cats[pid].n}“` : 'Neue Hauptkategorie', '', (n) => {
-      save({ ['cats/c' + newId()]: { n, p: pid, o: nextOrder(pid) } }, 'Kategorie angelegt.').catch(() => {});
-    });
+  function catMenu(cid) {
+    const c = S.cats[cid];
+    const sib = children(c.p || '');
+    const i = sib.indexOf(cid);
+    const entries = [
+      ['✏️ Name & Emoji ändern', () => editCategory(cid)],
+      ['＋ Unterkategorie anlegen', () => editCategory(null, cid)],
+      ['📷 Neues Teil hier', () => go('#/neu/' + cid)],
+    ];
+    if (i > 0) entries.push(['⬅️ Weiter nach vorne', () => reorder(cid, -1)]);
+    if (i < sib.length - 1) entries.push(['➡️ Weiter nach hinten', () => reorder(cid, 1)]);
+    entries.push(['📁 Verschieben in …', () => moveCategory(cid)]);
+    entries.push(['🗑️ Löschen', () => deleteCategory(cid), 'danger']);
+    sheet(`${catEmoji(c)} ${c.n}`, entries);
   }
-  function renameCategory(cid) {
-    askText('Kategorie umbenennen', S.cats[cid].n, (n) => save({ ['cats/' + cid + '/n']: n }, 'Umbenannt.').catch(() => {}));
+  function reorder(cid, dir) {
+    const sib = children(S.cats[cid].p || '');
+    const i = sib.indexOf(cid), j = i + dir;
+    if (j < 0 || j >= sib.length) return;
+    [sib[i], sib[j]] = [sib[j], sib[i]];
+    const up = {};
+    sib.forEach((id, n) => { if ((S.cats[id].o ?? -1) !== n) up['cats/' + id + '/o'] = n; });
+    save(up);
   }
   function catOptions(selected, exclude = new Set(), { allowRoot = false } = {}) {
     const out = allowRoot ? [`<option value="">– ganz oben (Hauptkategorie) –</option>`] : [];
     const walk = (pid, depth) => {
       for (const id of children(pid)) {
         if (exclude.has(id)) continue;
-        out.push(`<option value="${id}" ${id === selected ? 'selected' : ''}>${'  '.repeat(depth).replace(/ /g, ' ')}${esc(S.cats[id].n)}</option>`);
+        out.push(`<option value="${id}" ${id === selected ? 'selected' : ''}>${'   '.repeat(depth)}${catEmoji(S.cats[id])} ${esc(S.cats[id].n)}</option>`);
         walk(id, depth + 1);
       }
     };
@@ -695,16 +783,66 @@
       f.addEventListener('submit', (e) => {
         e.preventDefault(); close();
         const p = f.p.value;
-        save({ ['cats/' + cid + '/p']: p, ['cats/' + cid + '/o']: nextOrder(p) }, 'Verschoben.').catch(() => {});
+        save({ ['cats/' + cid + '/p']: p, ['cats/' + cid + '/o']: nextOrder(p) }, 'Verschoben.');
       });
     });
   }
   function deleteCategory(cid) {
-    if (children(cid).length || itemsIn(cid).length) return toast('Nur leere Kategorien lassen sich löschen. Erst Teile verschieben oder löschen.');
-    if (!confirm(`Kategorie „${S.cats[cid].n}“ löschen?`)) return;
-    const pid = S.cats[cid].p || '';
-    save({ ['cats/' + cid]: null }, 'Kategorie gelöscht.').then(() => go(pid ? '#/k/' + pid : '#/')).catch(() => {});
+    const c = S.cats[cid];
+    const pid = c.p || '';
+    const all = [cid, ...descendants(cid)];
+    const set = new Set(all);
+    const its = Object.keys(S.items).filter((id) => set.has(S.items[id].c));
+    if (its.length && !pid) return toast(`In „${c.n}“ sind noch ${its.length} Teile. Erst verschieben oder löschen.`);
+    const subs = all.length - 1;
+    const msg = `„${c.n}“ löschen?`
+      + (subs ? `\n${subs} Unterkategorie${subs === 1 ? '' : 'n'} ${subs === 1 ? 'wird' : 'werden'} mitgelöscht.` : '')
+      + (its.length ? `\n${its.length} ${its.length === 1 ? 'Teil wird' : 'Teile werden'} nach „${S.cats[pid].n}“ verschoben.` : '');
+    if (!confirm(msg)) return;
+    const up = {};
+    for (const id of all) up['cats/' + id] = null;
+    for (const id of its) up['items/' + id + '/c'] = pid;
+    if (location.hash === '#/k/' + cid || all.some((id) => location.hash === '#/k/' + id)) history.replaceState(null, '', pid ? '#/k/' + pid : '#/');
+    save(up, 'Kategorie gelöscht.');
   }
+  function itemMenu(id) {
+    const it = S.items[id];
+    sheet(it.n, [
+      ['✏️ Bearbeiten', () => go('#/aendern/' + id)],
+      ['⧉ Kopie anlegen (z. B. andere Farbe)', () => go('#/kopie/' + id)],
+      ['📁 In andere Kategorie', () => moveItem(id)],
+      ['🖼️ Als Titelbild der Kategorie', () => (it.pc ? save({ ['cats/' + it.c + '/cover']: id }, 'Titelbild gesetzt.') : toast('Dieses Teil hat noch kein Foto.'))],
+      ['🗑️ Löschen', () => deleteItem(id), 'danger'],
+    ]);
+  }
+  function moveItem(id) {
+    dialog(`
+      <h2>„${esc(S.items[id].n)}“ verschieben</h2>
+      <form>
+        <label>Neue Kategorie<select name="c">${catOptions(S.items[id].c)}</select></label>
+        <div class="modal-actions"><button type="button" class="btn" data-close>Abbrechen</button><button class="btn primary">Verschieben</button></div>
+      </form>`, (d, close) => {
+      const f = d.querySelector('form');
+      f.addEventListener('submit', (e) => { e.preventDefault(); close(); save({ ['items/' + id + '/c']: f.c.value }, 'Verschoben.'); });
+    });
+  }
+  function deleteItem(id) {
+    const it = S.items[id];
+    if (!confirm(`„${it.n}“ wirklich löschen?`)) return;
+    if (location.hash === '#/t/' + id) history.replaceState(null, '', '#/k/' + it.c);
+    save({ ['items/' + id]: null, ['photos/' + id]: null, ['thumbs/' + id]: null }, 'Gelöscht.');
+  }
+
+  // Menüs (⋯) und „Kategorie hinzufügen“ – einmal für die ganze Seite
+    // Kategorie- und Teil-Menüs (⋯) und Dateiauswahl für neue Teile
+  $app.addEventListener('click', (e) => {
+    const m = e.target.closest('[data-catmenu]');
+    if (m) { e.preventDefault(); e.stopPropagation(); return catMenu(m.dataset.catmenu); }
+    const im = e.target.closest('[data-itemmenu]');
+    if (im) { e.preventDefault(); e.stopPropagation(); return itemMenu(im.dataset.itemmenu); }
+    const add = e.target.closest('[data-addcat]');
+    if (add) { e.preventDefault(); return editCategory(null, add.dataset.addcat); }
+  });
 
   // ---------- Kategorien ordnen (Übersicht) ----------
   function showCatManager() {
@@ -714,8 +852,8 @@
       const sib = children(pid);
       sib.forEach((id, i) => {
         const n = countIn(id);
-        rows.push(`<li style="--d:${depth}"><a href="#/k/${id}">${esc(S.cats[id].n)}</a><small>${n || ''}</small>
-          <span class="ord"><button type="button" data-up="${id}" ${i ? '' : 'disabled'} aria-label="nach oben">▲</button><button type="button" data-down="${id}" ${i < sib.length - 1 ? '' : 'disabled'} aria-label="nach unten">▼</button></span></li>`);
+        rows.push(`<li style="--d:${depth}"><a href="#/k/${id}"><span class="temoji">${catEmoji(S.cats[id])}</span>${esc(S.cats[id].n)}</a><small>${n || ''}</small>
+          <span class="ord"><button type="button" data-catmenu="${id}" aria-label="Bearbeiten">⋯</button><button type="button" data-up="${id}" ${i ? '' : 'disabled'} aria-label="nach oben">▲</button><button type="button" data-down="${id}" ${i < sib.length - 1 ? '' : 'disabled'} aria-label="nach unten">▼</button></span></li>`);
         walk(id, depth + 1);
       });
     };
@@ -723,12 +861,11 @@
     frame(`
       <nav class="crumbs"><a href="#/">Fundus</a> <span>›</span> Kategorien ordnen</nav>
       <h1 class="page-title">Kategorien ordnen</h1>
-      <p class="muted">Mit ▲▼ die Reihenfolge ändern. Antippen öffnet die Kategorie (dort: umbenennen, verschieben, löschen, Unterkategorie anlegen).</p>
+      <p class="muted">Mit ▲▼ die Reihenfolge ändern, mit ⋯ umbenennen, Emoji wählen, verschieben oder löschen.</p>
       <ul class="tree">${rows.join('')}</ul>
-      <div class="editrow"><button type="button" class="btn" data-act="addcat">+ Hauptkategorie</button></div>`);
-    $app.querySelector('[data-act="addcat"]').addEventListener('click', () => addCategory(''));
+      <div class="editrow"><button type="button" class="btn" data-addcat="">＋ Hauptkategorie</button></div>`);
     $app.querySelector('.tree').addEventListener('click', (e) => {
-      const b = e.target.closest('button'); if (!b) return;
+      const b = e.target.closest('[data-up],[data-down]'); if (!b) return;
       const id = b.dataset.up || b.dataset.down;
       const sib = children(S.cats[id].p || '');
       const i = sib.indexOf(id);
@@ -772,9 +909,12 @@
     if (!isNew && !src) return go('#/');
     const it = isNew ? { n: '', c: S.cats[arg] ? arg : '', f: {}, x: [] } : JSON.parse(JSON.stringify(src));
     if (kind === 'kopie') it.n = it.n + ' (Kopie)';
+    if (kind !== 'aendern') it.f = { ...(it.f || {}), nummer: nextNummer() };
     const id = kind === 'aendern' ? arg : 't' + newId();
     let photos = [];
     let photosChanged = kind === 'kopie';
+    const startFiles = isNew ? pendingFiles : null;
+    pendingFiles = null;
     document.title = (kind === 'aendern' ? 'Bearbeiten' : 'Neues Teil') + ' · Fundus';
     const backHref = kind === 'aendern' ? '#/t/' + arg : kind === 'kopie' ? '#/t/' + arg : it.c ? '#/k/' + it.c : '#/';
     frame(`
@@ -834,14 +974,15 @@
       $plist.innerHTML = '<p class="muted">Fotos werden geladen …</p>';
       getPhotos(arg).then((p) => { photos = p.slice(); renderPhotos(); }).catch(() => { $plist.innerHTML = '<p class="err">Fotos konnten nicht geladen werden.</p>'; });
     }
-    form.querySelector('input[type=file]').addEventListener('change', async (e) => {
-      const files = [...e.target.files].slice(0, MAX_PHOTOS - photos.length);
-      e.target.value = '';
+    async function addFiles(list) {
+      const files = [...list].slice(0, MAX_PHOTOS - photos.length);
       for (const f of files) {
         try { photos.push(await fileToPhoto(f)); photosChanged = true; } catch { toast('Dieses Bild konnte nicht gelesen werden.'); }
         renderPhotos();
       }
-    });
+    }
+    form.querySelector('input[type=file]').addEventListener('change', (e) => { const l = [...e.target.files]; e.target.value = ''; addFiles(l); });
+    if (startFiles) addFiles(startFiles);
     $plist.addEventListener('click', async (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.rm) photos.splice(+b.dataset.rm, 1);
@@ -857,6 +998,7 @@
       const btns = form.querySelectorAll('button'); btns.forEach((b) => (b.disabled = true));
       const f = {};
       for (const fd of FIELDS) { const v = form['f_' + fd.k].value.trim(); if (v) f[fd.k] = v; }
+      if (kind !== 'aendern' && (!f.nummer || nummerTaken(f.nummer, id))) f.nummer = nextNummer(id);
       const x = [...$xlist.querySelectorAll('.xrow')].map((r) => [r.querySelector('.xk').value.trim(), r.querySelector('.xv').value.trim()]).filter(([k, v]) => k || v);
       const now = Date.now();
       const obj = { n: form.n.value.trim().replace(/\s+/g, ' '), c: form.c.value, u: now, pc: photos.length, v: photosChanged ? now : (src?.v || 0) };
@@ -867,13 +1009,15 @@
         up['photos/' + id] = photos.length ? photos : null;
         up['thumbs/' + id] = photos.length ? scaleTo(await loadImage(photos[0]), 420, 0.72) : null;
       }
-      try {
-        await save(up);
-        if (photosChanged && photos.length) imgCache.set(`p:${id}:${obj.v}`, photos);
-        toast('Gespeichert.');
-        go(andNext ? '#/neu/' + obj.c : '#/t/' + id);
-        if (andNext) setTimeout(() => toast(`„${obj.n}“ gespeichert – jetzt das nächste Teil.`), 50);
-      } catch { btns.forEach((b) => (b.disabled = false)); }
+      if (photosChanged && photos.length) {
+        await imgCache.set(`t:${id}:${obj.v}`, up['thumbs/' + id]);
+        await imgCache.set(`p:${id}:${obj.v}`, photos.slice());
+      }
+      save(up, null, { render: false });
+      if (kind === 'aendern') history.replaceState(null, '', '#/t/' + id);
+      go(andNext ? '#/neu/' + obj.c : '#/t/' + id);
+      toast(andNext ? `„${obj.n}“ gespeichert – jetzt das nächste Teil.` : 'Gespeichert.');
+      void btns;
     }
     form.addEventListener('submit', (e) => { e.preventDefault(); doSave(false); });
     form.querySelector('[data-act="savenext"]')?.addEventListener('click', () => doSave(true));
@@ -924,7 +1068,7 @@
     doc.addImage(logo.data, 'PNG', M - 1, M - 2, lw, lh);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...accent);
     doc.text('FUNDUS', W - M, M + 2, { align: 'right', charSpace: 0.8 });
-    if (it.f?.nummer) { doc.setFont('helvetica', 'normal'); doc.setTextColor(...soft); doc.text('Nr. ' + it.f.nummer, W - M, M + 7, { align: 'right' }); }
+    if (it.f?.nummer) { doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(...ink); doc.text('Nr. ' + it.f.nummer, W - M, M + 8.5, { align: 'right' }); }
     let y = M + lh + 2;
     doc.setDrawColor(...ink); doc.setLineWidth(0.5); doc.line(M, y, W - M, y);
     y += 8;
@@ -939,13 +1083,15 @@
     y += 4;
 
     // Tabelle vorbereiten (Höhe messen)
-    const rows = rowsOf(it);
-    const LW = 36, VW = CW - LW - 3, FS = 9.5, LH = 4.1, PAD = 1.8;
+    // Alle Felder – leere bekommen eine Leerzeile zum Ausfüllen von Hand
+    const rows = FIELDS.filter((f) => f.k !== 'nummer' || !it.f?.nummer).map((f) => [f.l, String(it.f?.[f.k] || '').trim()]);
+    for (const [k, v] of it.x || []) if (String(k || '').trim() || String(v || '').trim()) rows.push([k, String(v || '')]);
+    const LW = 34, VW = CW - LW - 3, FS = 9.5, LH = 4.1, PAD = 1.7;
     doc.setFontSize(FS);
     const prepared = rows.map(([k, v]) => {
       doc.setFont('helvetica', 'bold'); const kl = doc.splitTextToSize(String(k), LW);
-      doc.setFont('helvetica', 'normal'); const vl = doc.splitTextToSize(String(v), VW);
-      return { kl, vl, h: Math.max(kl.length, vl.length) * LH + 2 * PAD };
+      doc.setFont('helvetica', 'normal'); const vl = v ? doc.splitTextToSize(String(v), VW) : [];
+      return { kl, vl, empty: !v, h: Math.max(kl.length, vl.length, 1) * LH + 2 * PAD + (v ? 0 : 1.2) };
     });
     const tableH = prepared.reduce((s, r) => s + r.h, 0);
     const FOOT = 24;
@@ -956,14 +1102,14 @@
     if (it.pc) { try { photo = (await getPhotos(id))[0]; } catch { /* ohne Foto */ } }
     if (photo) {
       const img = await loadImage(photo);
-      const room = bottom - y - tableH - 6;
-      const maxH = Math.max(55, Math.min(92, room));
+      const room = bottom - y - tableH - 5;
+      const maxH = Math.max(36, Math.min(92, room));
       let pw = CW, ph = (img.naturalHeight / img.naturalWidth) * pw;
       if (ph > maxH) { ph = maxH; pw = (img.naturalWidth / img.naturalHeight) * ph; }
       const px = M + (CW - pw) / 2;
       doc.addImage(photo, 'JPEG', px, y, pw, ph);
       doc.setDrawColor(...line); doc.setLineWidth(0.3); doc.rect(px, y, pw, ph);
-      y += ph + 6;
+      y += ph + 5;
     }
 
     // Tabelle zeichnen
@@ -985,10 +1131,10 @@
       doc.setTextColor(...soft); doc.setFont('helvetica', 'bold');
       doc.text(r.kl, M + 2, y + PAD + 3.1);
       doc.setTextColor(...ink); doc.setFont('helvetica', 'normal');
-      doc.text(r.vl, M + LW + 3, y + PAD + 3.1);
+      if (r.empty) { doc.setDrawColor(190, 182, 172); doc.setLineWidth(0.25); doc.line(M + LW + 3, y + r.h - PAD, W - M - 2, y + r.h - PAD); }
+      else doc.text(r.vl, M + LW + 3, y + PAD + 3.1);
       y += r.h;
     });
-    if (!prepared.length) { doc.setTextColor(...soft); doc.setFont('helvetica', 'italic'); doc.text('Keine weiteren Angaben.', M, y + 4); }
     footer();
     const safe = (it.n || 'Teil').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 60);
     doc.save(`Fundus - ${safe}.pdf`);
@@ -1000,6 +1146,6 @@
   route();
   refresh().then(async () => { if (S.loaded) await checkSeed(); route(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && !location.hash.match(/^#\/(neu|aendern|kopie)/)) refresh(true).then(() => { if (!document.querySelector('.modal')) route(); });
+    if (document.visibilityState === 'visible' && !queue.n && !location.hash.match(/^#\/(neu|aendern|kopie)/)) refresh(true).then(() => { if (!document.querySelector('.modal')) route(); });
   });
 })();

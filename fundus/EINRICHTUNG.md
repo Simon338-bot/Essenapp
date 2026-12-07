@@ -9,12 +9,17 @@ QR-Plakat zum Ausdrucken: **https://simon338-bot.github.io/Essenapp/fundus/plaka
 - Kategorien → Unterkategorien → Teile (z. B. *Kostüme › Herren › Pullunder & Westen*), oben gibt es eine Suche.
 - Ein Teil antippen: Fotos, Tabelle mit Größe, Farbe, Material, Merkmale, Waschen & Pflege, Getragen in,
   Standort, Zustand, Inventar-Nr., Notizen und eigenen Feldern.
-- **„A5-Blatt herunterladen“** erzeugt ein PDF mit Logo, Foto, allen Angaben und einem QR-Code zum Teil.
+- **„A5-Blatt herunterladen“** erzeugt ein PDF mit Logo, Inventar-Nr., Foto, allen Feldern (leere Felder mit
+  Leerzeile zum Ausfüllen von Hand) und einem QR-Code zum Teil.
+- Die **Inventar-Nr.** wird beim Anlegen automatisch fortlaufend vergeben: 01, 02, 03 … (änderbar).
 - Ganz unten **„🔒 Bearbeiten“** → Code eingeben. Dann kann man:
-  - Teile hinzufügen (Fotos direkt mit der Handykamera, bis zu 4 pro Teil), ändern, kopieren, löschen,
-  - „Speichern & nächstes“ für schnelles Eintragen vieler Teile,
-  - Kategorien anlegen, umbenennen, verschieben, löschen (nur leere) und unter „Kategorien ordnen“ sortieren,
-  - ein Teil als Titelbild einer Kategorie festlegen.
+  - in jeder Kategorie unten rechts **„📷 Neues Teil“** antippen → Foto machen → Name eintragen → speichern
+    (bis zu 4 Fotos pro Teil; „Speichern & nächstes“ für schnelles Eintragen vieler Teile),
+  - an jeder Kachel über **⋯** bearbeiten: Teile ändern, kopieren, verschieben, löschen, als Titelbild setzen;
+    Kategorien umbenennen, **Emoji wählen**, nach vorne/hinten, verschieben, löschen,
+  - mit der Kachel **„＋ Kategorie“** neue Kategorien und Unterkategorien anlegen.
+  - Beim Löschen einer Kategorie werden Unterkategorien mitgelöscht, enthaltene Teile wandern eine Ebene höher.
+  - Gespeichert wird sofort im Hintergrund; oben am Knopf „Bearbeiten an“ steht dabei „speichert …“.
 - Beim allerersten Anmelden werden Startkategorien angelegt (Damen, Herren, Kinder, Non-binär, Allgemein & Unisex, Kostümteile, Perücken, Hüte, Schuhe,
   Accessoires – jeweils mit Unterkategorien). Alles lässt sich danach ändern.
 
