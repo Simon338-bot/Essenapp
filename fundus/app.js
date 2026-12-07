@@ -104,10 +104,10 @@
   const COLORS = [
     { n: 'schwarz', hex: '#141414', w: ['schwarz', 'anthrazit', 'black'] },
     { n: 'grau', hex: '#8a8a8a', w: ['grau', 'silber', 'grey', 'gray', 'meliert'] },
-    { n: 'braun', hex: '#7a4b2a', w: ['braun', 'schoko', 'cognac', 'camel', 'karamell', 'kaffee', 'mokka', 'rost'] },
+    { n: 'braun', hex: '#7a4b2a', w: ['braun', 'bruenett', 'schoko', 'cognac', 'camel', 'karamell', 'kaffee', 'mokka', 'rost'] },
     { n: 'rot', hex: '#d0202e', w: ['rot', 'bordeaux', 'weinrot', 'kirsch', 'burgund', 'scharlach', 'koralle'] },
     { n: 'orange', hex: '#f08a1c', w: ['orange', 'kupfer', 'terrakotta', 'apricot', 'lachs'] },
-    { n: 'gelb', hex: '#f2cf1d', w: ['gelb', 'gold', 'senf', 'ocker', 'zitrone', 'honig'] },
+    { n: 'gelb', hex: '#f2cf1d', w: ['gelb', 'blond', 'gold', 'senf', 'ocker', 'zitrone', 'honig'] },
     { n: 'grün', hex: '#2f9a45', w: ['gruen', 'oliv', 'khaki', 'mint', 'tanne', 'flaschengruen', 'smaragd', 'lindgruen'] },
     { n: 'türkis', hex: '#1fb3b0', w: ['tuerkis', 'petrol', 'aqua', 'cyan'] },
     { n: 'blau', hex: '#2456c9', w: ['blau', 'navy', 'marine', 'jeans', 'denim', 'royal', 'azur', 'kobalt'] },
