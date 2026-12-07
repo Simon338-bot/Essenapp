@@ -9,6 +9,9 @@ Eingescannte Rezepte – automatisch sortiert und schnell gefunden.
 >
 > Im Ordner `probenplan/` liegt die **Probenplanung** für die Theatergruppe (Terminabfrage Dezember bis Februar):
 > https://simon338-bot.github.io/Essenapp/probenplan/ – siehe [probenplan/EINRICHTUNG.md](probenplan/EINRICHTUNG.md).
+>
+> Im Ordner `fundus/` liegt die **Fundus-Galerie** vom Theater Dideldum (Kostüme, Perücken, Hüte, Schuhe, Accessoires):
+> https://simon338-bot.github.io/Essenapp/fundus/ – siehe [fundus/EINRICHTUNG.md](fundus/EINRICHTUNG.md).
 
 ## So funktioniert's
 

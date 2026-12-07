@@ -1,0 +1,991 @@
+/* =========================================================
+   Fundus – Online-Galerie für den Kostümfundus
+   Alle können ansehen. Mit dem Bearbeitungs-Code kann man Kategorien und Teile
+   anlegen, ändern und löschen.
+   Speicher: Firebase Realtime Database (REST), ohne Bibliotheken.
+   Schreibschutz: Jeder Schreibvorgang schickt einen aus dem Code berechneten
+   Schlüssel mit (Pfad "fundus/wk"), den die Datenbank-Regeln prüfen.
+   ========================================================= */
+'use strict';
+(() => {
+  const CFG = window.FUNDUS_CONFIG;
+  const $app = document.getElementById('app');
+  const $toast = document.getElementById('toast');
+
+  // ---------- kleine Helfer ----------
+  const LS = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* voll – egal */ } },
+    del(k) { try { localStorage.removeItem(k); } catch { /* egal */ } },
+  };
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const normCode = (s) => String(s || '').toUpperCase().replace(/\s+/g, '');
+  const fold = (s) => String(s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+  async function sha256(s) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  let toastTimer;
+  function toast(msg) {
+    $toast.textContent = msg;
+    $toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $toast.classList.remove('show'), 2800);
+  }
+  const nl2br = (s) => esc(s).replace(/\n/g, '<br>');
+
+  // ---------- Felder eines Teils ----------
+  const FIELDS = [
+    { k: 'groesse', l: 'Größe', ph: 'z. B. 52, M, Kopfumfang 57 cm' },
+    { k: 'farbe', l: 'Farbe', ph: 'z. B. dunkelblau' },
+    { k: 'material', l: 'Material', ph: 'z. B. Wolle, Baumwolle' },
+    { k: 'merkmale', l: 'Merkmale', ph: 'z. B. V-Ausschnitt, Zopfmuster, Knopf fehlt', long: true },
+    { k: 'pflege', l: 'Waschen & Pflege', ph: 'z. B. 30 °C Handwäsche', list: ['30 °C Maschinenwäsche', '40 °C Maschinenwäsche', '60 °C Maschinenwäsche', 'Handwäsche kalt', 'Wollwaschgang', 'Nur chemische Reinigung', 'Nicht waschen – nur lüften', 'Nicht in den Trockner'] },
+    { k: 'getragen', l: 'Getragen in', ph: 'Stücke / Produktionen, Rolle, Jahr', long: true },
+    { k: 'standort', l: 'Standort im Fundus', ph: 'z. B. Regal 3, Kiste „Strick“' },
+    { k: 'zustand', l: 'Zustand', ph: 'z. B. gut', list: ['neuwertig', 'sehr gut', 'gut', 'gebraucht', 'reparaturbedürftig', 'nur für die Bühne'] },
+    { k: 'nummer', l: 'Inventar-Nr.', ph: 'z. B. H-0123' },
+    { k: 'notiz', l: 'Notizen', ph: 'alles Weitere', long: true },
+  ];
+  const MAX_PHOTOS = 4;
+
+  // ---------- Startkategorien (werden beim ersten Anmelden angelegt) ----------
+  const SEED = [
+    ['Kostüme', [
+      ['Herren', ['Hemden', 'Hosen', 'Pullunder & Westen', 'Pullover & Strick', 'Sakkos & Jacketts', 'Anzüge', 'Mäntel & Jacken']],
+      ['Damen', ['Kleider', 'Röcke', 'Blusen & Oberteile', 'Hosen', 'Pullover & Strick', 'Jacken & Mäntel']],
+      'Non-binär', 'Allgemein & Unisex', 'Historisch', 'Fantasie & Märchen', 'Uniformen & Berufe', 'Kinder']],
+    ['Kostümteile', ['Kragen & Rüschen', 'Korsetts & Mieder', 'Umhänge & Capes', 'Schürzen', 'Unterröcke & Petticoats']],
+    ['Perücken', ['Mit Ansatz', 'Ohne Ansatz', 'Bunte Perücken', 'Bärte & Haarteile']],
+    ['Hüte', ['Herrenhüte', 'Damenhüte', 'Wilde Hüte', 'Mützen & Kappen', 'Kronen & Kopfschmuck']],
+    ['Schuhe', ['Herrenschuhe', 'Damenschuhe', 'Stiefel', 'Allgemein']],
+    ['Accessoires', ['Brillen', 'Schmuck', 'Taschen', 'Gürtel & Hosenträger', 'Handschuhe', 'Schals & Tücher', 'Krawatten & Fliegen', 'Fächer & Schirme']],
+  ];
+
+  // =========================================================
+  //  Speicher
+  // =========================================================
+  const remote = !!CFG.DB_URL;
+  const BASE = remote ? CFG.DB_URL.replace(/\/+$/, '') + '/fundus' : '';
+  class HttpError extends Error { constructor(status) { super('HTTP ' + status); this.status = status; } }
+  async function req(path, opts = {}) {
+    const r = await fetch(BASE + path + '.json', opts);
+    if (!r.ok) throw new HttpError(r.status);
+    return r.json();
+  }
+  const LOCAL_KEY = 'fundus-local';
+  const localDb = () => LS.get(LOCAL_KEY) || { cats: {}, items: {}, thumbs: {}, photos: {} };
+  function applyLocal(db, path, val) {
+    const parts = path.split('/');
+    const last = parts.pop();
+    let cur = db;
+    for (const p of parts) { if (!cur[p] || typeof cur[p] !== 'object') cur[p] = {}; cur = cur[p]; }
+    if (val === null) delete cur[last]; else cur[last] = val;
+  }
+  const store = {
+    async load() {
+      if (!remote) { const db = localDb(); return { cats: db.cats || {}, items: db.items || {} }; }
+      const [cats, items] = await Promise.all([
+        req('/pub/cats', { cache: 'no-store' }),
+        req('/pub/items', { cache: 'no-store' }),
+      ]);
+      return { cats: cats || {}, items: items || {} };
+    },
+    async thumb(id) {
+      if (!remote) return (localDb().thumbs || {})[id] || null;
+      return req('/pub/thumbs/' + id);
+    },
+    async photos(id) {
+      if (!remote) return (localDb().photos || {})[id] || [];
+      return (await req('/pub/photos/' + id)) || [];
+    },
+    // updates: { 'items/abc': {...}, 'thumbs/abc': null, ... } relativ zu fundus/pub
+    async write(updates) {
+      if (!edit.key) throw new HttpError(401);
+      if (!remote) {
+        const db = localDb();
+        for (const [p, v] of Object.entries(updates)) applyLocal(db, p, v);
+        try { localStorage.setItem(LOCAL_KEY, JSON.stringify(db)); } catch { throw new Error('Speicher dieses Geräts ist voll (Testmodus).'); }
+        return;
+      }
+      const body = { wk: { k: edit.key, t: { '.sv': 'timestamp' } } };
+      for (const [p, v] of Object.entries(updates)) body['pub/' + p] = v;
+      await req('', { method: 'PATCH', body: JSON.stringify(body) });
+    },
+    async checkKey(key) {
+      if (!remote) return true;
+      try { await req('/wk', { method: 'PUT', body: JSON.stringify({ k: key, t: { '.sv': 'timestamp' } }) }); return true; } catch (e) {
+        if (e.status === 401 || e.status === 403) return false;
+        throw e;
+      }
+    },
+  };
+
+  // ---------- Bild-Zwischenspeicher (IndexedDB) ----------
+  const imgCache = (() => {
+    let dbp;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+      const r = indexedDB.open('fundus-bilder', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('img');
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    }));
+    return {
+      async get(k) {
+        try {
+          const db = await open();
+          return await new Promise((res) => { const q = db.transaction('img').objectStore('img').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); });
+        } catch { return undefined; }
+      },
+      async set(k, v) {
+        try {
+          const db = await open();
+          await new Promise((res) => { const t = db.transaction('img', 'readwrite'); t.objectStore('img').put(v, k); t.oncomplete = res; t.onerror = res; t.onabort = res; });
+        } catch { /* egal */ }
+      },
+    };
+  })();
+  const pending = new Map();
+  function getThumb(id) {
+    const it = S.items[id];
+    if (!it || !it.pc) return Promise.resolve(null);
+    const key = `t:${id}:${it.v || 0}`;
+    if (pending.has(key)) return pending.get(key);
+    const p = (async () => {
+      const c = await imgCache.get(key);
+      if (c) return c;
+      const d = await store.thumb(id);
+      if (d) imgCache.set(key, d);
+      return d;
+    })().catch(() => null);
+    pending.set(key, p);
+    p.then((d) => { if (!d) pending.delete(key); });
+    return p;
+  }
+  async function getPhotos(id) {
+    const it = S.items[id];
+    if (!it || !it.pc) return [];
+    const key = `p:${id}:${it.v || 0}`;
+    const c = await imgCache.get(key);
+    if (c) return c;
+    const d = (await store.photos(id)) || [];
+    const arr = Array.isArray(d) ? d.filter(Boolean) : Object.values(d).filter(Boolean);
+    if (arr.length) imgCache.set(key, arr);
+    return arr;
+  }
+
+  // ---------- Lazy-Laden der Vorschaubilder ----------
+  const io = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) { io.unobserve(e.target); fillThumb(e.target); }
+  }, { rootMargin: '300px' }) : null;
+  async function fillThumb(el) {
+    const id = el.dataset.thumb;
+    const d = await getThumb(id);
+    if (d && el.isConnected) { el.src = d; el.classList.add('loaded'); }
+    else if (el.isConnected) el.closest('.ph')?.classList.add('noimg');
+  }
+  function observeThumbs(root) {
+    root.querySelectorAll('img[data-thumb]').forEach((el) => (io ? io.observe(el) : fillThumb(el)));
+  }
+
+  // =========================================================
+  //  Zustand
+  // =========================================================
+  const cached = LS.get('fundus-cache') || {};
+  const S = { cats: cached.cats || {}, items: cached.items || {}, loaded: false, error: null };
+  const edit = { key: (LS.get('fundus-edit') || {}).key || null };
+
+  function children(pid) {
+    return Object.entries(S.cats).filter(([, c]) => (c.p || '') === (pid || ''))
+      .sort(([, a], [, b]) => (a.o ?? 0) - (b.o ?? 0) || collator.compare(a.n, b.n)).map(([id]) => id);
+  }
+  function itemsIn(cid) {
+    return Object.entries(S.items).filter(([, it]) => it.c === cid)
+      .sort(([, a], [, b]) => collator.compare(a.n || '', b.n || '')).map(([id]) => id);
+  }
+  function descendants(cid) {
+    const out = [];
+    const walk = (id) => { for (const c of children(id)) { out.push(c); walk(c); } };
+    walk(cid);
+    return out;
+  }
+  function countIn(cid) {
+    const ids = new Set([cid, ...descendants(cid)]);
+    return Object.values(S.items).filter((it) => ids.has(it.c)).length;
+  }
+  function coverItem(cid) {
+    if (S.cats[cid]?.cover && S.items[S.cats[cid].cover]?.pc) return S.cats[cid].cover;
+    for (const id of itemsIn(cid)) if (S.items[id].pc) return id;
+    for (const c of children(cid)) { const x = coverItem(c); if (x) return x; }
+    return null;
+  }
+  function pathOf(cid) {
+    const out = [];
+    let cur = cid, guard = 0;
+    while (cur && S.cats[cur] && guard++ < 20) { out.unshift(cur); cur = S.cats[cur].p; }
+    return out;
+  }
+  const pathText = (cid) => pathOf(cid).map((id) => S.cats[id].n).join(' › ');
+
+  async function refresh(silent) {
+    try {
+      const d = await store.load();
+      S.cats = d.cats; S.items = d.items; S.loaded = true; S.error = null;
+      LS.set('fundus-cache', { cats: S.cats, items: S.items });
+    } catch (e) {
+      S.error = e.status === 401 || e.status === 403 ? 'locked' : 'offline';
+      if (!silent) console.warn(e);
+    }
+  }
+
+  // =========================================================
+  //  Routing
+  // =========================================================
+  const scrollMemo = {};
+  let currentHash = location.hash;
+  function go(h) { if (location.hash === h) route(); else location.hash = h; }
+  function route() {
+    scrollMemo[currentHash] = window.scrollY;
+    currentHash = location.hash;
+    const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+    const [kind, ...rest] = h.split('/');
+    const arg = rest.join('/');
+    closeLightbox();
+    if (kind === 'k' && S.cats[arg]) showCategory(arg);
+    else if (kind === 't' && S.items[arg]) showItem(arg);
+    else if (kind === 'suche') showSearch(arg);
+    else if ((kind === 'neu' || kind === 'aendern' || kind === 'kopie') && edit.key) showForm(kind, arg);
+    else if (kind === 'kategorien' && edit.key) showCatManager();
+    else showHome();
+    const y = scrollMemo[currentHash];
+    window.scrollTo(0, y || 0);
+  }
+  window.addEventListener('hashchange', route);
+
+  // =========================================================
+  //  Seitengerüst
+  // =========================================================
+  function frame(inner, { search = '' } = {}) {
+    const banner = !remote
+      ? '<p class="banner">Testmodus: Änderungen bleiben nur auf diesem Gerät.</p>'
+      : S.error === 'locked'
+        ? '<p class="banner">Der Fundus-Speicher ist noch nicht freigeschaltet. Siehe Einrichtung (EINRICHTUNG.md).</p>'
+        : S.error === 'offline' && !Object.keys(S.cats).length
+          ? '<p class="banner">Keine Verbindung zum Fundus. Bitte Internet prüfen und neu laden.</p>' : '';
+    $app.innerHTML = `
+      ${edit.key ? `<div class="editbar"><span>✏️ Bearbeitungsmodus</span><span class="editbar-actions"><a href="#/kategorien">Kategorien ordnen</a><button type="button" data-act="logout">Beenden</button></span></div>` : ''}
+      <header class="top">
+        <a class="brand" href="#/" aria-label="Zur Startseite">
+          <img src="bilder/logo.svg" alt="${esc(CFG.THEATER)}" class="logo">
+          <span class="brand-word">Fundus</span>
+        </a>
+        <form class="search" role="search">
+          <input type="search" name="q" placeholder="Suchen: Pullunder blau, Größe 52 …" value="${esc(search)}" aria-label="Im Fundus suchen" enterkeyhint="search">
+        </form>
+      </header>
+      ${banner}
+      <main id="main">${inner}</main>
+      <footer class="foot">
+        <span>${esc(CFG.THEATER)} · Fundus</span>
+        ${edit.key ? '' : '<button type="button" class="lockbtn" data-act="login">🔒 Bearbeiten</button>'}
+      </footer>`;
+    const form = $app.querySelector('.search');
+    let t;
+    const input = form.q;
+    const doSearch = () => {
+      const q = input.value.trim();
+      if (q) history.replaceState(null, '', '#/suche/' + encodeURIComponent(q));
+      if (q) { currentHash = location.hash; renderSearchResults(q); } else if (location.hash.startsWith('#/suche')) go('#/');
+    };
+    form.addEventListener('submit', (e) => { e.preventDefault(); input.blur(); doSearch(); });
+    input.addEventListener('input', () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        if (!location.hash.startsWith('#/suche') && input.value.trim()) {
+          history.pushState(null, '', '#/suche/' + encodeURIComponent(input.value.trim()));
+          currentHash = location.hash;
+        }
+        doSearch();
+      }, 250);
+    });
+    $app.querySelector('[data-act="login"]')?.addEventListener('click', showLogin);
+    $app.querySelector('[data-act="logout"]')?.addEventListener('click', () => {
+      edit.key = null; LS.del('fundus-edit'); toast('Bearbeitungsmodus beendet.'); route();
+    });
+    observeThumbs($app);
+  }
+
+  const crumbs = (cid, extra = '') => `
+    <nav class="crumbs" aria-label="Pfad"><a href="#/">Fundus</a>${pathOf(cid).map((id) => ` <span>›</span> <a href="#/k/${id}">${esc(S.cats[id].n)}</a>`).join('')}${extra}</nav>`;
+
+  function catTile(cid) {
+    const c = S.cats[cid];
+    const cover = coverItem(cid);
+    const n = countIn(cid);
+    const subs = children(cid).length;
+    const meta = n ? `${n} ${n === 1 ? 'Teil' : 'Teile'}` : subs ? `${subs} Bereiche` : 'noch leer';
+    return `
+      <a class="tile cat" href="#/k/${cid}" data-cat="${cid}">
+        <div class="ph ${cover ? '' : 'noimg'}">
+          ${cover ? `<img data-thumb="${cover}" alt="">` : ''}
+          <span class="ph-letter" aria-hidden="true">${esc((c.n || '?').slice(0, 1))}</span>
+        </div>
+        <div class="tile-label"><strong>${esc(c.n)}</strong><small>${meta}</small></div>
+      </a>`;
+  }
+  function itemTile(id) {
+    const it = S.items[id];
+    const sub = [it.f?.groesse && 'Gr. ' + it.f.groesse].filter(Boolean).join(' · ');
+    return `
+      <a class="tile item" href="#/t/${id}">
+        <div class="ph ${it.pc ? '' : 'noimg'}">
+          ${it.pc ? `<img data-thumb="${id}" alt="">` : ''}
+          <span class="ph-letter" aria-hidden="true">${esc((it.n || '?').slice(0, 1))}</span>
+        </div>
+        <div class="tile-label"><strong>${esc(it.n || 'Ohne Namen')}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</div>
+      </a>`;
+  }
+
+  // =========================================================
+  //  Startseite
+  // =========================================================
+  function showHome() {
+    document.title = `Fundus · ${CFG.THEATER}`;
+    const top = children('');
+    const total = Object.keys(S.items).length;
+    frame(`
+      <section class="hero">
+        <h1>Fundus</h1>
+        <p>Kostüme, Perücken, Hüte, Schuhe und Accessoires – einfach durchklicken.${total ? ` <span class="count">${total} Teile</span>` : ''}</p>
+      </section>
+      ${top.length ? `<div class="grid cats">${top.map(catTile).join('')}</div>`
+        : `<p class="empty">${S.loaded || S.error ? 'Hier ist noch nichts eingetragen.' : 'Lädt …'}</p>`}
+      ${edit.key ? `<div class="editrow"><button type="button" class="btn" data-act="addcat">+ Hauptkategorie</button></div>` : ''}
+    `);
+    $app.querySelector('[data-act="addcat"]')?.addEventListener('click', () => addCategory(''));
+  }
+
+  // =========================================================
+  //  Kategorie
+  // =========================================================
+  function showCategory(cid) {
+    const c = S.cats[cid];
+    document.title = `${c.n} · Fundus`;
+    const subs = children(cid);
+    const its = itemsIn(cid);
+    const canDelete = !subs.length && !its.length;
+    frame(`
+      ${crumbs(cid)}
+      <h1 class="page-title">${esc(c.n)}</h1>
+      ${edit.key ? `
+        <div class="editrow">
+          <a class="btn primary" href="#/neu/${cid}">+ Teil hinzufügen</a>
+          <button type="button" class="btn" data-act="addsub">+ Unterkategorie</button>
+          <button type="button" class="btn" data-act="rename">Umbenennen</button>
+          <button type="button" class="btn" data-act="move">Verschieben</button>
+          <button type="button" class="btn danger" data-act="delcat" ${canDelete ? '' : 'title="Nur leere Kategorien lassen sich löschen."'}>Löschen</button>
+        </div>` : ''}
+      ${subs.length ? `<div class="grid cats">${subs.map(catTile).join('')}</div>` : ''}
+      ${subs.length && its.length ? '<h2 class="section-title">Teile</h2>' : ''}
+      ${its.length ? `<div class="grid items">${its.map(itemTile).join('')}</div>` : ''}
+      ${!subs.length && !its.length ? '<p class="empty">Hier ist noch nichts eingetragen.</p>' : ''}
+    `);
+    if (!edit.key) return;
+    const q = (a) => $app.querySelector(`[data-act="${a}"]`);
+    q('addsub').addEventListener('click', () => addCategory(cid));
+    q('rename').addEventListener('click', () => renameCategory(cid));
+    q('move').addEventListener('click', () => moveCategory(cid));
+    q('delcat').addEventListener('click', () => deleteCategory(cid));
+  }
+
+  // =========================================================
+  //  Suche
+  // =========================================================
+  function searchItems(q) {
+    const tokens = fold(q).split(/[\s,]+/).filter(Boolean);
+    if (!tokens.length) return [];
+    const scored = [];
+    for (const [id, it] of Object.entries(S.items)) {
+      const name = fold(it.n);
+      const hay = [it.n, pathText(it.c), ...Object.values(it.f || {}), ...(it.x || []).flat()].map(fold).join(' \n ');
+      if (!tokens.every((t) => hay.includes(t))) continue;
+      const score = tokens.filter((t) => name.includes(t)).length;
+      scored.push([id, score]);
+    }
+    return scored.sort((a, b) => b[1] - a[1] || collator.compare(S.items[a[0]].n || '', S.items[b[0]].n || '')).map(([id]) => id);
+  }
+  function searchCats(q) {
+    const tokens = fold(q).split(/[\s,]+/).filter(Boolean);
+    return Object.keys(S.cats).filter((id) => { const h = fold(pathText(id)); return tokens.every((t) => h.includes(t)); })
+      .filter((id) => tokens.some((t) => fold(S.cats[id].n).includes(t)));
+  }
+  function resultsHtml(q) {
+    const cats = searchCats(q).slice(0, 12);
+    const its = searchItems(q);
+    return `
+      <h1 class="page-title small">Suche: „${esc(q)}“</h1>
+      ${cats.length ? `<div class="chips">${cats.map((id) => `<a class="chip" href="#/k/${id}">${esc(pathText(id))}</a>`).join('')}</div>` : ''}
+      ${its.length ? `<p class="muted">${its.length} ${its.length === 1 ? 'Teil' : 'Teile'} gefunden</p><div class="grid items">${its.map(itemTile).join('')}</div>`
+        : '<p class="empty">Nichts gefunden. Vielleicht mit weniger Wörtern suchen?</p>'}`;
+  }
+  function showSearch(q) {
+    document.title = `Suche · Fundus`;
+    frame(resultsHtml(q), { search: q });
+  }
+  function renderSearchResults(q) {
+    const main = document.getElementById('main');
+    if (!main) return showSearch(q);
+    main.innerHTML = resultsHtml(q);
+    observeThumbs(main);
+  }
+
+  // =========================================================
+  //  Einzelnes Teil
+  // =========================================================
+  function rowsOf(it) {
+    const rows = FIELDS.filter((f) => it.f && String(it.f[f.k] || '').trim()).map((f) => [f.l, it.f[f.k]]);
+    for (const [k, v] of it.x || []) if (String(k || '').trim() || String(v || '').trim()) rows.push([k, v]);
+    return rows;
+  }
+  function showItem(id) {
+    const it = S.items[id];
+    document.title = `${it.n} · Fundus`;
+    const rows = rowsOf(it);
+    const sibs = itemsIn(it.c);
+    const i = sibs.indexOf(id);
+    const prev = i > 0 ? sibs[i - 1] : null;
+    const next = i >= 0 && i < sibs.length - 1 ? sibs[i + 1] : null;
+    frame(`
+      ${crumbs(it.c)}
+      <article class="detail">
+        <div class="detail-media">
+          <div class="mainphoto ph ${it.pc ? '' : 'noimg'}">
+            ${it.pc ? `<img data-thumb="${id}" alt="${esc(it.n)}" class="big">` : ''}
+            <span class="ph-letter" aria-hidden="true">${esc((it.n || '?').slice(0, 1))}</span>
+          </div>
+          <div class="strip"></div>
+        </div>
+        <div class="detail-info">
+          <h1 class="page-title">${esc(it.n)}</h1>
+          ${rows.length ? `<table class="facts"><tbody>${rows.map(([k, v]) => `<tr><th scope="row">${esc(k)}</th><td>${nl2br(v)}</td></tr>`).join('')}</tbody></table>`
+            : '<p class="muted">Noch keine weiteren Angaben.</p>'}
+          <div class="actions">
+            <button type="button" class="btn primary" data-act="pdf">📄 A5-Blatt herunterladen</button>
+          </div>
+          ${edit.key ? `
+          <div class="editrow">
+            <a class="btn" href="#/aendern/${id}">Bearbeiten</a>
+            <a class="btn" href="#/kopie/${id}" title="Neues Teil mit denselben Angaben, z. B. für andere Farbe">Kopie anlegen</a>
+            <button type="button" class="btn" data-act="cover">Als Titelbild der Kategorie</button>
+            <button type="button" class="btn danger" data-act="del">Löschen</button>
+          </div>` : ''}
+          <nav class="pager">
+            ${prev ? `<a href="#/t/${prev}">‹ ${esc(S.items[prev].n)}</a>` : '<span></span>'}
+            ${next ? `<a href="#/t/${next}">${esc(S.items[next].n)} ›</a>` : '<span></span>'}
+          </nav>
+        </div>
+      </article>
+    `);
+    // große Bilder nachladen
+    if (it.pc) {
+      getPhotos(id).then((photos) => {
+        if (!photos.length || location.hash !== '#/t/' + id) return;
+        const big = $app.querySelector('img.big');
+        big.src = photos[0]; big.classList.add('loaded');
+        big.addEventListener('click', () => openLightbox(photos, Number(big.dataset.idx || 0)));
+        if (photos.length > 1) {
+          const strip = $app.querySelector('.strip');
+          strip.innerHTML = photos.map((p, n) => `<button type="button" class="${n ? '' : 'on'}" data-n="${n}" aria-label="Bild ${n + 1}"><img src="${p}" alt=""></button>`).join('');
+          strip.addEventListener('click', (e) => {
+            const b = e.target.closest('button'); if (!b) return;
+            strip.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+            big.src = photos[+b.dataset.n]; big.dataset.idx = b.dataset.n;
+          });
+        }
+      }).catch(() => toast('Bilder konnten nicht geladen werden.'));
+    }
+    const q = (a) => $app.querySelector(`[data-act="${a}"]`);
+    q('pdf').addEventListener('click', async (e) => {
+      const b = e.currentTarget; b.disabled = true; const old = b.textContent; b.textContent = 'Wird erstellt …';
+      try { await makePdf(id); } catch (err) { console.error(err); toast('Das Blatt konnte nicht erstellt werden.'); }
+      b.disabled = false; b.textContent = old;
+    });
+    if (!edit.key) return;
+    q('del').addEventListener('click', async () => {
+      if (!confirm(`„${it.n}“ wirklich löschen?`)) return;
+      await save({ ['items/' + id]: null, ['photos/' + id]: null, ['thumbs/' + id]: null }, 'Gelöscht.');
+      go('#/k/' + it.c);
+    });
+    q('cover').addEventListener('click', async () => {
+      if (!it.pc) return toast('Dieses Teil hat noch kein Foto.');
+      await save({ ['cats/' + it.c + '/cover']: id }, 'Titelbild gesetzt.');
+    });
+  }
+
+  // ---------- Vollbild ----------
+  let lb = null;
+  function openLightbox(photos, idx) {
+    closeLightbox();
+    lb = document.createElement('div');
+    lb.className = 'lightbox';
+    lb.innerHTML = `<img alt=""><button type="button" class="lb-close" aria-label="Schließen">×</button>
+      ${photos.length > 1 ? '<button type="button" class="lb-prev" aria-label="Vorheriges">‹</button><button type="button" class="lb-next" aria-label="Nächstes">›</button>' : ''}`;
+    const img = lb.querySelector('img');
+    const show = (n) => { idx = (n + photos.length) % photos.length; img.src = photos[idx]; };
+    show(idx);
+    lb.addEventListener('click', (e) => {
+      if (e.target.closest('.lb-prev')) return show(idx - 1);
+      if (e.target.closest('.lb-next')) return show(idx + 1);
+      closeLightbox();
+    });
+    document.body.appendChild(lb);
+  }
+  function closeLightbox() { if (lb) { lb.remove(); lb = null; } }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeLightbox(); });
+
+  // =========================================================
+  //  Anmelden zum Bearbeiten
+  // =========================================================
+  function dialog(html, onMount) {
+    const d = document.createElement('div');
+    d.className = 'modal';
+    d.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true">${html}</div>`;
+    const close = () => d.remove();
+    d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-close]')) close(); });
+    document.body.appendChild(d);
+    onMount(d, close);
+    return close;
+  }
+  function showLogin() {
+    dialog(`
+      <h2>Fundus bearbeiten</h2>
+      <p class="muted">Nur für das Fundus-Team. Bitte den Code eingeben.</p>
+      <form>
+        <input name="code" type="password" autocomplete="current-password" placeholder="Code" required>
+        <p class="err" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn" data-close>Abbrechen</button>
+          <button class="btn primary">Anmelden</button>
+        </div>
+      </form>`, (d, close) => {
+      const f = d.querySelector('form');
+      const err = d.querySelector('.err');
+      f.code.focus();
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const code = normCode(f.code.value);
+        if (!code) return;
+        const btn = f.querySelector('.primary'); btn.disabled = true; err.hidden = true;
+        try {
+          const key = await sha256('fundus-edit:' + code);
+          if (!(await store.checkKey(key))) { err.textContent = 'Der Code stimmt nicht.'; err.hidden = false; btn.disabled = false; return; }
+          edit.key = key;
+          LS.set('fundus-edit', { key });
+          close();
+          if (!Object.keys(S.cats).length) await seedCategories();
+          toast('Bearbeitungsmodus an.');
+          route();
+        } catch (ex) {
+          console.warn(ex);
+          err.textContent = 'Keine Verbindung. Bitte später nochmal versuchen.'; err.hidden = false; btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  // ---------- Speichern mit Rückmeldung ----------
+  async function save(updates, okMsg) {
+    try {
+      await store.write(updates);
+      for (const [p, v] of Object.entries(updates)) {
+        const [kind, ...rest] = p.split('/');
+        if (kind === 'cats' || kind === 'items') applyLocal(S, p, v);
+        else if (kind === 'photos' || kind === 'thumbs') { /* Bilder: über Versionsnummer neu geladen */ }
+        void rest;
+      }
+      LS.set('fundus-cache', { cats: S.cats, items: S.items });
+      if (okMsg) toast(okMsg);
+      route();
+      return true;
+    } catch (e) {
+      console.warn(e);
+      if (e.status === 401 || e.status === 403) {
+        edit.key = null; LS.del('fundus-edit');
+        toast('Der Code ist nicht mehr gültig. Bitte neu anmelden.');
+        route();
+      } else toast(e.message && !e.status ? e.message : 'Speichern hat nicht geklappt. Internet prüfen und nochmal versuchen.');
+      throw e;
+    }
+  }
+
+  // ---------- Kategorien bearbeiten ----------
+  async function seedCategories() {
+    const up = {};
+    const add = (name, pid, o, kids) => {
+      const id = 'c' + newId();
+      up['cats/' + id] = { n: name, p: pid, o };
+      (kids || []).forEach((k, i) => (Array.isArray(k) ? add(k[0], id, i, k[1]) : add(k, id, i, [])));
+    };
+    SEED.forEach(([n, kids], i) => add(n, '', i, kids));
+    try { await save(up, 'Startkategorien angelegt.'); } catch { /* schon gemeldet */ }
+  }
+  function nextOrder(pid) {
+    const sib = children(pid);
+    return sib.length ? Math.max(...sib.map((id) => S.cats[id].o ?? 0)) + 1 : 0;
+  }
+  function askText(title, value, cb, label = 'Name') {
+    dialog(`
+      <h2>${esc(title)}</h2>
+      <form>
+        <label>${esc(label)}<input name="v" value="${esc(value)}" required maxlength="80"></label>
+        <div class="modal-actions"><button type="button" class="btn" data-close>Abbrechen</button><button class="btn primary">OK</button></div>
+      </form>`, (d, close) => {
+      const f = d.querySelector('form');
+      f.v.focus(); f.v.select();
+      f.addEventListener('submit', (e) => { e.preventDefault(); const v = f.v.value.trim().replace(/\s+/g, ' '); if (v) { close(); cb(v); } });
+    });
+  }
+  function addCategory(pid) {
+    askText(pid ? `Neue Unterkategorie in „${S.cats[pid].n}“` : 'Neue Hauptkategorie', '', (n) => {
+      save({ ['cats/c' + newId()]: { n, p: pid, o: nextOrder(pid) } }, 'Kategorie angelegt.').catch(() => {});
+    });
+  }
+  function renameCategory(cid) {
+    askText('Kategorie umbenennen', S.cats[cid].n, (n) => save({ ['cats/' + cid + '/n']: n }, 'Umbenannt.').catch(() => {}));
+  }
+  function catOptions(selected, exclude = new Set(), { allowRoot = false } = {}) {
+    const out = allowRoot ? [`<option value="">– ganz oben (Hauptkategorie) –</option>`] : [];
+    const walk = (pid, depth) => {
+      for (const id of children(pid)) {
+        if (exclude.has(id)) continue;
+        out.push(`<option value="${id}" ${id === selected ? 'selected' : ''}>${'  '.repeat(depth).replace(/ /g, ' ')}${esc(S.cats[id].n)}</option>`);
+        walk(id, depth + 1);
+      }
+    };
+    walk('', 0);
+    return out.join('');
+  }
+  function moveCategory(cid) {
+    const excl = new Set([cid, ...descendants(cid)]);
+    dialog(`
+      <h2>„${esc(S.cats[cid].n)}“ verschieben</h2>
+      <form>
+        <label>Neuer Platz unter<select name="p">${catOptions(S.cats[cid].p || '', excl, { allowRoot: true })}</select></label>
+        <div class="modal-actions"><button type="button" class="btn" data-close>Abbrechen</button><button class="btn primary">Verschieben</button></div>
+      </form>`, (d, close) => {
+      const f = d.querySelector('form');
+      f.p.value = S.cats[cid].p || '';
+      f.addEventListener('submit', (e) => {
+        e.preventDefault(); close();
+        const p = f.p.value;
+        save({ ['cats/' + cid + '/p']: p, ['cats/' + cid + '/o']: nextOrder(p) }, 'Verschoben.').catch(() => {});
+      });
+    });
+  }
+  function deleteCategory(cid) {
+    if (children(cid).length || itemsIn(cid).length) return toast('Nur leere Kategorien lassen sich löschen. Erst Teile verschieben oder löschen.');
+    if (!confirm(`Kategorie „${S.cats[cid].n}“ löschen?`)) return;
+    const pid = S.cats[cid].p || '';
+    save({ ['cats/' + cid]: null }, 'Kategorie gelöscht.').then(() => go(pid ? '#/k/' + pid : '#/')).catch(() => {});
+  }
+
+  // ---------- Kategorien ordnen (Übersicht) ----------
+  function showCatManager() {
+    document.title = 'Kategorien ordnen · Fundus';
+    const rows = [];
+    const walk = (pid, depth) => {
+      const sib = children(pid);
+      sib.forEach((id, i) => {
+        const n = countIn(id);
+        rows.push(`<li style="--d:${depth}"><a href="#/k/${id}">${esc(S.cats[id].n)}</a><small>${n || ''}</small>
+          <span class="ord"><button type="button" data-up="${id}" ${i ? '' : 'disabled'} aria-label="nach oben">▲</button><button type="button" data-down="${id}" ${i < sib.length - 1 ? '' : 'disabled'} aria-label="nach unten">▼</button></span></li>`);
+        walk(id, depth + 1);
+      });
+    };
+    walk('', 0);
+    frame(`
+      <nav class="crumbs"><a href="#/">Fundus</a> <span>›</span> Kategorien ordnen</nav>
+      <h1 class="page-title">Kategorien ordnen</h1>
+      <p class="muted">Mit ▲▼ die Reihenfolge ändern. Antippen öffnet die Kategorie (dort: umbenennen, verschieben, löschen, Unterkategorie anlegen).</p>
+      <ul class="tree">${rows.join('')}</ul>
+      <div class="editrow"><button type="button" class="btn" data-act="addcat">+ Hauptkategorie</button></div>`);
+    $app.querySelector('[data-act="addcat"]').addEventListener('click', () => addCategory(''));
+    $app.querySelector('.tree').addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      const id = b.dataset.up || b.dataset.down;
+      const sib = children(S.cats[id].p || '');
+      const i = sib.indexOf(id);
+      const j = b.dataset.up ? i - 1 : i + 1;
+      if (j < 0 || j >= sib.length) return;
+      [sib[i], sib[j]] = [sib[j], sib[i]];
+      const up = {};
+      sib.forEach((cid, n) => { if ((S.cats[cid].o ?? -1) !== n) up['cats/' + cid + '/o'] = n; });
+      save(up).catch(() => {});
+    });
+  }
+
+  // =========================================================
+  //  Formular: Teil anlegen / ändern
+  // =========================================================
+  function loadImage(src) {
+    return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+  }
+  function scaleTo(img, max, quality, rotate = 0) {
+    const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+    const s = Math.min(1, max / Math.max(w0, h0));
+    const w = Math.round(w0 * s), h = Math.round(h0 * s);
+    const c = document.createElement('canvas');
+    const turn = rotate % 180 !== 0;
+    c.width = turn ? h : w; c.height = turn ? w : h;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.translate(c.width / 2, c.height / 2);
+    g.rotate((rotate * Math.PI) / 180);
+    g.drawImage(img, -w / 2, -h / 2, w, h);
+    return c.toDataURL('image/jpeg', quality);
+  }
+  async function fileToPhoto(file) {
+    const url = URL.createObjectURL(file);
+    try { return scaleTo(await loadImage(url), 1400, 0.8); } finally { URL.revokeObjectURL(url); }
+  }
+
+  function showForm(kind, arg) {
+    const isNew = kind === 'neu';
+    const src = isNew ? null : S.items[arg];
+    if (!isNew && !src) return go('#/');
+    const it = isNew ? { n: '', c: S.cats[arg] ? arg : '', f: {}, x: [] } : JSON.parse(JSON.stringify(src));
+    if (kind === 'kopie') it.n = it.n + ' (Kopie)';
+    const id = kind === 'aendern' ? arg : 't' + newId();
+    let photos = [];
+    let photosChanged = kind === 'kopie';
+    document.title = (kind === 'aendern' ? 'Bearbeiten' : 'Neues Teil') + ' · Fundus';
+    const backHref = kind === 'aendern' ? '#/t/' + arg : kind === 'kopie' ? '#/t/' + arg : it.c ? '#/k/' + it.c : '#/';
+    frame(`
+      <nav class="crumbs"><a href="${backHref}">‹ Zurück</a></nav>
+      <h1 class="page-title">${kind === 'aendern' ? 'Teil bearbeiten' : kind === 'kopie' ? 'Kopie anlegen' : 'Neues Teil'}</h1>
+      <form class="itemform" autocomplete="off">
+        <fieldset class="photos">
+          <legend>Fotos <small>(bis zu ${MAX_PHOTOS}, das erste ist das Hauptbild)</small></legend>
+          <div class="photo-list"></div>
+          <label class="btn photo-add">📷 Foto hinzufügen<input type="file" accept="image/*" multiple hidden></label>
+        </fieldset>
+        <label>Bezeichnung *<input name="n" required maxlength="80" value="${esc(it.n)}" placeholder="z. B. Pullunder blau"></label>
+        <label>Kategorie *<select name="c" required><option value="">– bitte wählen –</option>${catOptions(it.c)}</select></label>
+        ${FIELDS.map((f) => `
+          <label>${esc(f.l)}${f.long
+            ? `<textarea name="f_${f.k}" rows="2" placeholder="${esc(f.ph)}">${esc(it.f?.[f.k] || '')}</textarea>`
+            : `<input name="f_${f.k}" value="${esc(it.f?.[f.k] || '')}" placeholder="${esc(f.ph)}" ${f.list ? `list="dl_${f.k}"` : ''}>`}
+          </label>
+          ${f.list ? `<datalist id="dl_${f.k}">${f.list.map((o) => `<option value="${esc(o)}">`).join('')}</datalist>` : ''}`).join('')}
+        <fieldset class="extras">
+          <legend>Weitere Angaben <small>(eigene Felder, z. B. „Schnitt“ – „Empire“)</small></legend>
+          <div class="extra-list"></div>
+          <button type="button" class="btn small" data-act="addx">+ Feld</button>
+        </fieldset>
+        <div class="form-actions">
+          <a class="btn" href="${backHref}">Abbrechen</a>
+          ${kind !== 'aendern' ? '<button type="button" class="btn" data-act="savenext">Speichern & nächstes</button>' : ''}
+          <button class="btn primary">Speichern</button>
+        </div>
+      </form>`);
+    const form = $app.querySelector('.itemform');
+    const $plist = form.querySelector('.photo-list');
+    const $xlist = form.querySelector('.extra-list');
+
+    function renderPhotos() {
+      $plist.innerHTML = photos.map((p, i) => `
+        <div class="pthumb">
+          <img src="${p}" alt="Foto ${i + 1}">
+          <div class="pbtns">
+            <button type="button" data-rot="${i}" title="Drehen">⟳</button>
+            ${i ? `<button type="button" data-first="${i}" title="Als Hauptbild">★</button>` : ''}
+            <button type="button" data-rm="${i}" title="Entfernen">✕</button>
+          </div>
+        </div>`).join('') || '<p class="muted">Noch kein Foto.</p>';
+      form.querySelector('.photo-add').hidden = photos.length >= MAX_PHOTOS;
+    }
+    function addExtra(k = '', v = '') {
+      const row = document.createElement('div');
+      row.className = 'xrow';
+      row.innerHTML = `<input class="xk" placeholder="Feldname" value="${esc(k)}" maxlength="40"><input class="xv" placeholder="Inhalt" value="${esc(v)}"><button type="button" class="xrm" aria-label="Feld entfernen">✕</button>`;
+      row.querySelector('.xrm').addEventListener('click', () => row.remove());
+      $xlist.appendChild(row);
+    }
+    (it.x || []).forEach(([k, v]) => addExtra(k, v));
+    renderPhotos();
+    if (!isNew && src.pc) {
+      $plist.innerHTML = '<p class="muted">Fotos werden geladen …</p>';
+      getPhotos(arg).then((p) => { photos = p.slice(); renderPhotos(); }).catch(() => { $plist.innerHTML = '<p class="err">Fotos konnten nicht geladen werden.</p>'; });
+    }
+    form.querySelector('input[type=file]').addEventListener('change', async (e) => {
+      const files = [...e.target.files].slice(0, MAX_PHOTOS - photos.length);
+      e.target.value = '';
+      for (const f of files) {
+        try { photos.push(await fileToPhoto(f)); photosChanged = true; } catch { toast('Dieses Bild konnte nicht gelesen werden.'); }
+        renderPhotos();
+      }
+    });
+    $plist.addEventListener('click', async (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.rm) photos.splice(+b.dataset.rm, 1);
+      else if (b.dataset.first) photos.unshift(...photos.splice(+b.dataset.first, 1));
+      else if (b.dataset.rot) { const i = +b.dataset.rot; photos[i] = scaleTo(await loadImage(photos[i]), 1400, 0.85, 90); }
+      photosChanged = true;
+      renderPhotos();
+    });
+    form.querySelector('[data-act="addx"]').addEventListener('click', () => addExtra());
+
+    async function doSave(andNext) {
+      if (!form.reportValidity()) return;
+      const btns = form.querySelectorAll('button'); btns.forEach((b) => (b.disabled = true));
+      const f = {};
+      for (const fd of FIELDS) { const v = form['f_' + fd.k].value.trim(); if (v) f[fd.k] = v; }
+      const x = [...$xlist.querySelectorAll('.xrow')].map((r) => [r.querySelector('.xk').value.trim(), r.querySelector('.xv').value.trim()]).filter(([k, v]) => k || v);
+      const now = Date.now();
+      const obj = { n: form.n.value.trim().replace(/\s+/g, ' '), c: form.c.value, u: now, pc: photos.length, v: photosChanged ? now : (src?.v || 0) };
+      if (Object.keys(f).length) obj.f = f;
+      if (x.length) obj.x = x;
+      const up = { ['items/' + id]: obj };
+      if (photosChanged) {
+        up['photos/' + id] = photos.length ? photos : null;
+        up['thumbs/' + id] = photos.length ? scaleTo(await loadImage(photos[0]), 420, 0.72) : null;
+      }
+      try {
+        await save(up);
+        if (photosChanged && photos.length) imgCache.set(`p:${id}:${obj.v}`, photos);
+        toast('Gespeichert.');
+        go(andNext ? '#/neu/' + obj.c : '#/t/' + id);
+        if (andNext) setTimeout(() => toast(`„${obj.n}“ gespeichert – jetzt das nächste Teil.`), 50);
+      } catch { btns.forEach((b) => (b.disabled = false)); }
+    }
+    form.addEventListener('submit', (e) => { e.preventDefault(); doSave(false); });
+    form.querySelector('[data-act="savenext"]')?.addEventListener('click', () => doSave(true));
+    if (isNew) form.n.focus();
+  }
+
+  // =========================================================
+  //  A5-Blatt (PDF)
+  // =========================================================
+  let logoPng = null;
+  async function getLogoPng() {
+    if (logoPng) return logoPng;
+    const img = await loadImage('bilder/logo.png');
+    const c = document.createElement('canvas');
+    const k = Math.min(1, 520 / img.naturalWidth);
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    logoPng = { data: c.toDataURL('image/png'), w: c.width, h: c.height };
+    return logoPng;
+  }
+  function drawQr(doc, text, x, y, size) {
+    const qr = window.qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    const n = qr.getModuleCount();
+    const m = size / n;
+    doc.setFillColor(0, 0, 0);
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (!qr.isDark(r, c)) continue;
+        let run = 1;
+        while (c + run < n && qr.isDark(r, c + run)) run++;
+        doc.rect(x + c * m, y + r * m, m * run + 0.01, m + 0.01, 'F');
+        c += run - 1;
+      }
+    }
+  }
+  async function makePdf(id) {
+    const it = S.items[id];
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a5', orientation: 'portrait', compress: true });
+    const W = 148, H = 210, M = 12, CW = W - 2 * M;
+    const ink = [24, 22, 20], soft = [110, 104, 98], line = [215, 208, 198], accent = [150, 28, 38];
+
+    // Kopf
+    const logo = await getLogoPng();
+    const lh = 13, lw = (logo.w / logo.h) * lh;
+    doc.addImage(logo.data, 'PNG', M - 1, M - 2, lw, lh);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...accent);
+    doc.text('FUNDUS', W - M, M + 2, { align: 'right', charSpace: 0.8 });
+    if (it.f?.nummer) { doc.setFont('helvetica', 'normal'); doc.setTextColor(...soft); doc.text('Nr. ' + it.f.nummer, W - M, M + 7, { align: 'right' }); }
+    let y = M + lh + 2;
+    doc.setDrawColor(...ink); doc.setLineWidth(0.5); doc.line(M, y, W - M, y);
+    y += 8;
+
+    // Titel
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...ink);
+    const title = doc.splitTextToSize(it.n || '', CW);
+    doc.text(title, M, y);
+    y += title.length * 7;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...soft);
+    doc.text(doc.splitTextToSize(pathText(it.c), CW), M, y - 1);
+    y += 4;
+
+    // Tabelle vorbereiten (Höhe messen)
+    const rows = rowsOf(it);
+    const LW = 36, VW = CW - LW - 3, FS = 9.5, LH = 4.1, PAD = 1.8;
+    doc.setFontSize(FS);
+    const prepared = rows.map(([k, v]) => {
+      doc.setFont('helvetica', 'bold'); const kl = doc.splitTextToSize(String(k), LW);
+      doc.setFont('helvetica', 'normal'); const vl = doc.splitTextToSize(String(v), VW);
+      return { kl, vl, h: Math.max(kl.length, vl.length) * LH + 2 * PAD };
+    });
+    const tableH = prepared.reduce((s, r) => s + r.h, 0);
+    const FOOT = 24;
+    const bottom = H - M - FOOT;
+
+    // Foto
+    let photo = null;
+    if (it.pc) { try { photo = (await getPhotos(id))[0]; } catch { /* ohne Foto */ } }
+    if (photo) {
+      const img = await loadImage(photo);
+      const room = bottom - y - tableH - 6;
+      const maxH = Math.max(55, Math.min(92, room));
+      let pw = CW, ph = (img.naturalHeight / img.naturalWidth) * pw;
+      if (ph > maxH) { ph = maxH; pw = (img.naturalWidth / img.naturalHeight) * ph; }
+      const px = M + (CW - pw) / 2;
+      doc.addImage(photo, 'JPEG', px, y, pw, ph);
+      doc.setDrawColor(...line); doc.setLineWidth(0.3); doc.rect(px, y, pw, ph);
+      y += ph + 6;
+    }
+
+    // Tabelle zeichnen
+    const footer = () => {
+      const fy = H - M - FOOT + 4;
+      doc.setDrawColor(...line); doc.setLineWidth(0.3); doc.line(M, fy, W - M, fy);
+      const url = CFG.SITE_URL + '#/t/' + id;
+      drawQr(doc, url, W - M - 17, fy + 3, 17);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(...ink);
+      doc.text(`${CFG.THEATER} · Fundus`, M, fy + 7);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...soft);
+      doc.text('Online ansehen: QR-Code scannen', M, fy + 11.5);
+      doc.text('Stand: ' + new Date(it.u || Date.now()).toLocaleDateString('de-DE'), M, fy + 15.5);
+    };
+    doc.setFontSize(FS);
+    prepared.forEach((r, i) => {
+      if (y + r.h > bottom) { footer(); doc.addPage('a5', 'portrait'); y = M + 4; }
+      if (i % 2 === 0) { doc.setFillColor(246, 242, 236); doc.rect(M, y, CW, r.h, 'F'); }
+      doc.setTextColor(...soft); doc.setFont('helvetica', 'bold');
+      doc.text(r.kl, M + 2, y + PAD + 3.1);
+      doc.setTextColor(...ink); doc.setFont('helvetica', 'normal');
+      doc.text(r.vl, M + LW + 3, y + PAD + 3.1);
+      y += r.h;
+    });
+    if (!prepared.length) { doc.setTextColor(...soft); doc.setFont('helvetica', 'italic'); doc.text('Keine weiteren Angaben.', M, y + 4); }
+    footer();
+    const safe = (it.n || 'Teil').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 60);
+    doc.save(`Fundus - ${safe}.pdf`);
+  }
+
+  // =========================================================
+  //  Start
+  // =========================================================
+  route();
+  refresh().then(() => route());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !location.hash.match(/^#\/(neu|aendern|kopie)/)) refresh(true).then(() => { if (!document.querySelector('.modal')) route(); });
+  });
+})();
