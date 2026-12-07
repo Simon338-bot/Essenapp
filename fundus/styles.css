@@ -292,3 +292,7 @@ legend small { font-weight: 400; color: var(--soft); }
 .cb-bubble small { font-weight: 400; opacity: .7; }
 .cb-bubble .sw { box-shadow: 0 0 0 1.5px #fff; }
 .cb-rest { flex-shrink: 0; height: 34px; padding: 0 12px; border: 0; border-radius: 999px; background: #fff; box-shadow: var(--shadow); font-weight: 600; font-size: 13px; cursor: pointer; }
+/* unsichtbar, aber antippbar (Dateiauswahl auf iPhone/iPad) */
+.vh { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip: rect(0 0 0 0); }
+.fab, .photo-add { position: relative; }
+.loadingp { width: 100%; }

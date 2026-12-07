@@ -190,25 +190,33 @@
 
   // ---------- Bild-Zwischenspeicher (IndexedDB) ----------
   const imgCache = (() => {
+    // Manche Browser (v. a. auf iPhone/iPad) hängen bei IndexedDB manchmal: dann nach kurzer Zeit ohne Zwischenspeicher weiter.
     let dbp;
+    const withTimeout = (p, ms) => Promise.race([p, new Promise((res) => setTimeout(() => res(undefined), ms))]);
     const open = () => dbp || (dbp = new Promise((res, rej) => {
+      if (!window.indexedDB) return rej(new Error('kein IndexedDB'));
       const r = indexedDB.open('fundus-bilder', 1);
       r.onupgradeneeded = () => r.result.createObjectStore('img');
       r.onsuccess = () => res(r.result);
       r.onerror = () => rej(r.error);
+      r.onblocked = () => rej(new Error('blockiert'));
     }));
     return {
-      async get(k) {
-        try {
-          const db = await open();
-          return await new Promise((res) => { const q = db.transaction('img').objectStore('img').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); });
-        } catch { return undefined; }
+      get(k) {
+        return withTimeout((async () => {
+          try {
+            const db = await open();
+            return await new Promise((res) => { const q = db.transaction('img').objectStore('img').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); });
+          } catch { return undefined; }
+        })(), 1500);
       },
-      async set(k, v) {
-        try {
-          const db = await open();
-          await new Promise((res) => { const t = db.transaction('img', 'readwrite'); t.objectStore('img').put(v, k); t.oncomplete = res; t.onerror = res; t.onabort = res; });
-        } catch { /* egal */ }
+      set(k, v) {
+        return withTimeout((async () => {
+          try {
+            const db = await open();
+            await new Promise((res) => { const t = db.transaction('img', 'readwrite'); t.objectStore('img').put(v, k); t.oncomplete = res; t.onerror = res; t.onabort = res; });
+          } catch { /* egal */ }
+        })(), 1500);
       },
     };
   })();
@@ -434,7 +442,11 @@
       </a>`;
   }
   const fabFor = (cid) => (edit.key && cid ? `
-      <label class="fab">📷 <span>Neues Teil</span><input type="file" accept="image/*" multiple hidden data-newitem="${cid}"></label>` : '');
+      <label class="fab">📷 <span>Neues Teil</span><input type="file" accept="image/*" multiple class="vh" data-newitem="${cid}"></label>` : '');
+
+  // Unerwartete Fehler sichtbar machen (hilft bei der Fehlersuche per Screenshot)
+  window.addEventListener('error', (e) => toast('Fehler: ' + (e.message || 'unbekannt')));
+  window.addEventListener('unhandledrejection', (e) => toast('Fehler: ' + ((e.reason && e.reason.message) || e.reason || 'unbekannt')));
 
   // =========================================================
   //  Startseite
@@ -1013,7 +1025,7 @@
         <fieldset class="photos">
           <legend>Fotos <small>(bis zu ${MAX_PHOTOS}, das erste ist das Hauptbild)</small></legend>
           <div class="photo-list"></div>
-          <label class="btn photo-add">📷 Foto hinzufügen<input type="file" accept="image/*" multiple hidden></label>
+          <label class="btn photo-add">📷 Foto hinzufügen<input type="file" accept="image/*" multiple class="vh"></label>
         </fieldset>
         <label>Bezeichnung *<input name="n" required maxlength="80" value="${esc(it.n)}" placeholder="z. B. Pullunder blau"></label>
         <label>Kategorie *<select name="c" required><option value="">– bitte wählen –</option>${catOptions(it.c)}</select></label>
@@ -1048,7 +1060,7 @@
             <button type="button" data-rm="${i}" title="Entfernen">✕</button>
           </div>
         </div>`).join('') || '<p class="muted">Noch kein Foto.</p>';
-      form.querySelector('.photo-add').hidden = photos.length >= MAX_PHOTOS;
+      form.querySelector('.photo-add').style.display = photos.length >= MAX_PHOTOS ? 'none' : '';
     }
     function addExtra(k = '', v = '') {
       const row = document.createElement('div');
@@ -1063,12 +1075,16 @@
       $plist.innerHTML = '<p class="muted">Fotos werden geladen …</p>';
       getPhotos(arg).then((p) => { photos = p.slice(); renderPhotos(); }).catch(() => { $plist.innerHTML = '<p class="err">Fotos konnten nicht geladen werden.</p>'; });
     }
+    let busy = 0;
     async function addFiles(list) {
       const files = [...list].slice(0, MAX_PHOTOS - photos.length);
+      busy++;
+      if (files.length) $plist.insertAdjacentHTML('beforeend', '<p class="muted loadingp">Foto wird vorbereitet …</p>');
       for (const f of files) {
-        try { photos.push(await fileToPhoto(f)); photosChanged = true; } catch { toast('Dieses Bild konnte nicht gelesen werden.'); }
+        try { photos.push(await fileToPhoto(f)); photosChanged = true; } catch (e) { console.warn(e); toast('Dieses Bild konnte nicht gelesen werden. Bitte als JPG/PNG versuchen.'); }
         renderPhotos();
       }
+      busy--;
     }
     form.querySelector('input[type=file]').addEventListener('change', (e) => { const l = [...e.target.files]; e.target.value = ''; addFiles(l); });
     if (startFiles) addFiles(startFiles);
@@ -1084,7 +1100,15 @@
 
     async function doSave(andNext) {
       if (!form.reportValidity()) return;
+      if (busy) return toast('Fotos werden noch vorbereitet …');
       const btns = form.querySelectorAll('button'); btns.forEach((b) => (b.disabled = true));
+      try { await doSaveInner(andNext); } catch (e) {
+        console.error(e);
+        btns.forEach((b) => (b.disabled = false));
+        toast('Speichern ging nicht: ' + (e.message || e));
+      }
+    }
+    async function doSaveInner(andNext) {
       const f = {};
       for (const fd of FIELDS) { const v = form['f_' + fd.k].value.trim(); if (v) f[fd.k] = v; }
       if (kind !== 'aendern' && (!f.nummer || nummerTaken(f.nummer, id))) f.nummer = nextNummer(id);
@@ -1106,7 +1130,6 @@
       if (kind === 'aendern') history.replaceState(null, '', '#/t/' + id);
       go(andNext ? '#/neu/' + obj.c : '#/t/' + id);
       toast(andNext ? `„${obj.n}“ gespeichert – jetzt das nächste Teil.` : 'Gespeichert.');
-      void btns;
     }
     form.addEventListener('submit', (e) => { e.preventDefault(); doSave(false); });
     form.querySelector('[data-act="savenext"]')?.addEventListener('click', () => doSave(true));
@@ -1228,6 +1251,10 @@
     const safe = (it.n || 'Teil').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 60);
     doc.save(`Fundus - ${safe}.pdf`);
   }
+
+  // Unerwartete Fehler sichtbar machen (hilft bei der Fehlersuche per Screenshot)
+  window.addEventListener('error', (e) => toast('Fehler: ' + (e.message || 'unbekannt')));
+  window.addEventListener('unhandledrejection', (e) => toast('Fehler: ' + ((e.reason && e.reason.message) || e.reason || 'unbekannt')));
 
   // =========================================================
   //  Start
