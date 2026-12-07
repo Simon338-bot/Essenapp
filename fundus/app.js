@@ -47,10 +47,12 @@
     { k: 'pflege', l: 'Waschen & Pflege', ph: 'z. B. 30 °C Handwäsche', list: ['30 °C Maschinenwäsche', '40 °C Maschinenwäsche', '60 °C Maschinenwäsche', 'Handwäsche kalt', 'Wollwaschgang', 'Nur chemische Reinigung', 'Nicht waschen – nur lüften', 'Nicht in den Trockner'] },
     { k: 'getragen', l: 'Getragen in', ph: 'Stücke / Produktionen, Rolle, Jahr', long: true },
     { k: 'standort', l: 'Standort im Fundus', ph: 'z. B. Regal 3, Kiste „Strick“' },
-    { k: 'zustand', l: 'Zustand', ph: 'z. B. gut', list: ['neuwertig', 'sehr gut', 'gut', 'gebraucht', 'reparaturbedürftig', 'nur für die Bühne'] },
+    { k: 'zustand', l: 'Zustand', ph: 'sehr gut', def: 'sehr gut', list: ['neuwertig', 'sehr gut', 'gut', 'gebraucht', 'reparaturbedürftig', 'nur für die Bühne'] },
     { k: 'notiz', l: 'Notizen', ph: 'alles Weitere', long: true },
   ];
   const MAX_PHOTOS = 4;
+  // Feldwert mit Vorgabe (Zustand ist ohne Eintrag „sehr gut“)
+  const fieldVal = (it, f) => String(it.f?.[f.k] || '').trim() || f.def || '';
   // Fortlaufende Inventarnummer: 01, 02, 03 … (höchste vorhandene Zahl + 1)
   function nextNummer(exceptId) {
     let max = 0;
@@ -489,7 +491,7 @@
   //  Einzelnes Teil
   // =========================================================
   function rowsOf(it) {
-    const rows = FIELDS.filter((f) => it.f && String(it.f[f.k] || '').trim()).map((f) => [f.l, it.f[f.k]]);
+    const rows = FIELDS.filter((f) => fieldVal(it, f)).map((f) => [f.l, fieldVal(it, f)]);
     for (const [k, v] of it.x || []) if (String(k || '').trim() || String(v || '').trim()) rows.push([k, v]);
     return rows;
   }
@@ -910,6 +912,8 @@
     const it = isNew ? { n: '', c: S.cats[arg] ? arg : '', f: {}, x: [] } : JSON.parse(JSON.stringify(src));
     if (kind === 'kopie') it.n = it.n + ' (Kopie)';
     if (kind !== 'aendern') it.f = { ...(it.f || {}), nummer: nextNummer() };
+    if (!it.f) it.f = {};
+    if (!it.f.zustand) it.f.zustand = 'sehr gut';
     const id = kind === 'aendern' ? arg : 't' + newId();
     let photos = [];
     let photosChanged = kind === 'kopie';
@@ -1084,7 +1088,7 @@
 
     // Tabelle vorbereiten (Höhe messen)
     // Alle Felder – leere bekommen eine Leerzeile zum Ausfüllen von Hand
-    const rows = FIELDS.filter((f) => f.k !== 'nummer' || !it.f?.nummer).map((f) => [f.l, String(it.f?.[f.k] || '').trim()]);
+    const rows = FIELDS.filter((f) => f.k !== 'nummer' || !it.f?.nummer).map((f) => [f.l, fieldVal(it, f)]);
     for (const [k, v] of it.x || []) if (String(k || '').trim() || String(v || '').trim()) rows.push([k, String(v || '')]);
     const LW = 34, VW = CW - LW - 3, FS = 9.5, LH = 4.1, PAD = 1.7;
     doc.setFontSize(FS);
