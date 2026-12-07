@@ -15,8 +15,8 @@ QR-Plakat zum Ausdrucken: **https://simon338-bot.github.io/Essenapp/fundus/plaka
   - „Speichern & nächstes“ für schnelles Eintragen vieler Teile,
   - Kategorien anlegen, umbenennen, verschieben, löschen (nur leere) und unter „Kategorien ordnen“ sortieren,
   - ein Teil als Titelbild einer Kategorie festlegen.
-- Beim allerersten Anmelden werden Startkategorien angelegt (Kostüme, Kostümteile, Perücken, Hüte, Schuhe,
-  Accessoires mit Unterkategorien). Alles lässt sich danach ändern.
+- Beim allerersten Anmelden werden Startkategorien angelegt (Damen, Herren, Kinder, Non-binär, Allgemein & Unisex, Kostümteile, Perücken, Hüte, Schuhe,
+  Accessoires – jeweils mit Unterkategorien). Alles lässt sich danach ändern.
 
 ## Speicher und Schutz
 

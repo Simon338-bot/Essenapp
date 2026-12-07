@@ -54,14 +54,15 @@
 
   // ---------- Startkategorien (werden beim ersten Anmelden angelegt) ----------
   const SEED = [
-    ['Kostüme', [
-      ['Herren', ['Hemden', 'Hosen', 'Pullunder & Westen', 'Pullover & Strick', 'Sakkos & Jacketts', 'Anzüge', 'Mäntel & Jacken']],
-      ['Damen', ['Kleider', 'Röcke', 'Blusen & Oberteile', 'Hosen', 'Pullover & Strick', 'Jacken & Mäntel']],
-      'Non-binär', 'Allgemein & Unisex', 'Historisch', 'Fantasie & Märchen', 'Uniformen & Berufe', 'Kinder']],
+    ['Damen', ['Kleider', 'Röcke', 'Blusen & Oberteile', 'Hosen', 'Pullover & Strick', 'Jacken & Mäntel']],
+    ['Herren', ['Hemden', 'Hosen', 'Pullunder & Westen', 'Pullover & Strick', 'Sakkos & Jacketts', 'Anzüge', 'Mäntel & Jacken']],
+    ['Kinder', []],
+    ['Non-binär', []],
+    ['Allgemein & Unisex', ['Historisch', 'Fantasie & Märchen', 'Uniformen & Berufe']],
     ['Kostümteile', ['Kragen & Rüschen', 'Korsetts & Mieder', 'Umhänge & Capes', 'Schürzen', 'Unterröcke & Petticoats']],
     ['Perücken', ['Mit Ansatz', 'Ohne Ansatz', 'Bunte Perücken', 'Bärte & Haarteile']],
-    ['Hüte', ['Herrenhüte', 'Damenhüte', 'Wilde Hüte', 'Mützen & Kappen', 'Kronen & Kopfschmuck']],
-    ['Schuhe', ['Herrenschuhe', 'Damenschuhe', 'Stiefel', 'Allgemein']],
+    ['Hüte', ['Klassische Hüte', 'Wilde Hüte', 'Mützen & Kappen', 'Kronen & Kopfschmuck']],
+    ['Schuhe', ['Damenschuhe', 'Herrenschuhe', 'Kinderschuhe', 'Stiefel', 'Allgemein']],
     ['Accessoires', ['Brillen', 'Schmuck', 'Taschen', 'Gürtel & Hosenträger', 'Handschuhe', 'Schals & Tücher', 'Krawatten & Fliegen', 'Fächer & Schirme']],
   ];
 
@@ -585,7 +586,7 @@
           edit.key = key;
           LS.set('fundus-edit', { key });
           close();
-          if (!Object.keys(S.cats).length) await seedCategories();
+          await checkSeed();
           toast('Bearbeitungsmodus an.');
           route();
         } catch (ex) {
@@ -622,15 +623,28 @@
   }
 
   // ---------- Kategorien bearbeiten ----------
-  async function seedCategories() {
-    const up = {};
+  async function seedCategories(replace) {
+    const cats = {};
     const add = (name, pid, o, kids) => {
       const id = 'c' + newId();
-      up['cats/' + id] = { n: name, p: pid, o };
+      cats[id] = { n: name, p: pid, o };
       (kids || []).forEach((k, i) => (Array.isArray(k) ? add(k[0], id, i, k[1]) : add(k, id, i, [])));
     };
     SEED.forEach(([n, kids], i) => add(n, '', i, kids));
+    const up = replace ? { cats } : Object.fromEntries(Object.entries(cats).map(([id, c]) => ['cats/' + id, c]));
     try { await save(up, 'Startkategorien angelegt.'); } catch { /* schon gemeldet */ }
+  }
+  // Die erste Fassung der Startkategorien hatte „Kostüme › Herren/Damen …“ oben.
+  // Solange noch kein Teil eingetragen ist, wird sie durch die neue Ordnung ersetzt.
+  function hasOldSeed() {
+    if (Object.keys(S.items).length) return false;
+    const old = children('').find((id) => S.cats[id].n === 'Kostüme');
+    return !!old && children(old).some((id) => S.cats[id].n === 'Herren');
+  }
+  async function checkSeed() {
+    if (!edit.key) return;
+    if (!Object.keys(S.cats).length) await seedCategories(false);
+    else if (hasOldSeed()) await seedCategories(true);
   }
   function nextOrder(pid) {
     const sib = children(pid);
@@ -984,7 +998,7 @@
   //  Start
   // =========================================================
   route();
-  refresh().then(() => route());
+  refresh().then(async () => { if (S.loaded) await checkSeed(); route(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && !location.hash.match(/^#\/(neu|aendern|kopie)/)) refresh(true).then(() => { if (!document.querySelector('.modal')) route(); });
   });
