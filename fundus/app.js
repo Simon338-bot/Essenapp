@@ -171,13 +171,25 @@
       if (!edit.key) throw new HttpError(401);
       if (!remote) {
         const db = localDb();
-        for (const [p, v] of Object.entries(updates)) applyLocal(db, p, v);
+        for (const [p, v] of Object.entries(updates)) applyLocal(db, p.replace(/^!/, ''), v);
         try { localStorage.setItem(LOCAL_KEY, JSON.stringify(db)); } catch { throw new Error('Speicher dieses Geräts ist voll (Testmodus).'); }
         return;
       }
       const body = { wk: { k: edit.key, t: { '.sv': 'timestamp' } } };
-      for (const [p, v] of Object.entries(updates)) body['pub/' + p] = v;
+      for (const [p, v] of Object.entries(updates)) body[p[0] === '!' ? p.slice(1) : 'pub/' + p] = v;
       await req('', { method: 'PATCH', body: JSON.stringify(body) });
+    },
+    async cover(cid) {
+      if (!remote) return (localDb().covers || {})[cid] || null;
+      return req('/pub/covers/' + cid);
+    },
+    async sendRequest(rec) {
+      if (!remote) { const db = localDb(); (db.anfragen ||= {})['a' + newId()] = { ...rec, t: Date.now() }; localStorage.setItem(LOCAL_KEY, JSON.stringify(db)); return; }
+      await req('/anfragen', { method: 'POST', body: JSON.stringify({ ...rec, t: { '.sv': 'timestamp' } }) });
+    },
+    async loadRequests() {
+      if (!remote) return localDb().anfragen || {};
+      return req('/anfragen', { cache: 'no-store' });
     },
     async checkKey(key) {
       if (!remote) return true;
@@ -254,13 +266,12 @@
     for (const e of entries) if (e.isIntersecting) { io.unobserve(e.target); fillThumb(e.target); }
   }, { rootMargin: '300px' }) : null;
   async function fillThumb(el) {
-    const id = el.dataset.thumb;
-    const d = await getThumb(id);
+    const d = el.dataset.cover ? await getCover(el.dataset.cover) : await getThumb(el.dataset.thumb);
     if (d && el.isConnected) { el.src = d; el.classList.add('loaded'); }
     else if (el.isConnected) el.closest('.ph')?.classList.add('noimg');
   }
   function observeThumbs(root) {
-    root.querySelectorAll('img[data-thumb]').forEach((el) => (io ? io.observe(el) : fillThumb(el)));
+    root.querySelectorAll('img[data-thumb],img[data-cover]').forEach((el) => (io ? io.observe(el) : fillThumb(el)));
   }
 
   // =========================================================
@@ -269,7 +280,7 @@
   const cached = LS.get('fundus-cache') || {};
   let pendingFiles = null;
   const S = { cats: cached.cats || {}, items: cached.items || {}, loaded: false, error: null };
-  const edit = { key: (LS.get('fundus-edit') || {}).key || null };
+  const edit = { key: (LS.get('fundus-edit') || {}).key || null, priv: (LS.get('fundus-edit') || {}).priv || null };
 
   function children(pid) {
     return Object.entries(S.cats).filter(([, c]) => (c.p || '') === (pid || ''))
@@ -333,6 +344,8 @@
     else if (kind === 'suche') showSearch(arg);
     else if ((kind === 'neu' || kind === 'aendern' || kind === 'kopie') && edit.key) showForm(kind, arg);
     else if (kind === 'kategorien' && edit.key) showCatManager();
+    else if (kind === 'warenkorb') showCart();
+    else if (kind === 'anfragen' && edit.key) showRequests();
     else showHome();
     const y = scrollMemo[currentHash];
     window.scrollTo(0, y || 0);
@@ -358,7 +371,8 @@
         <form class="search" role="search">
           <input type="search" name="q" placeholder="Suchen …" value="${esc(search)}" aria-label="Im Fundus suchen" enterkeyhint="search">
         </form>
-        ${edit.key ? `<button type="button" class="editpill" data-act="editmenu" aria-label="Bearbeitungsmodus">✏️ <span>Bearbeiten an</span><b class="saving" hidden></b></button>` : ''}
+        <a class="cartpill" href="#/warenkorb" aria-label="Warenkorb" ${cart.get().length ? '' : 'hidden'}>🛒 <b>${cart.get().length}</b></a>
+        ${edit.key ? `<button type="button" class="editpill" data-act="editmenu" aria-label="Bearbeitungsmodus">✏️ <span>Bearbeiten an</span><b class="reqn" ${reqCount ? '' : 'hidden'}>${reqCount}</b><b class="saving" hidden></b></button>` : ''}
       </header>
       ${banner}
       <main id="main">${inner}</main>
@@ -389,10 +403,11 @@
     });
     $app.querySelector('[data-act="login"]')?.addEventListener('click', showLogin);
     $app.querySelector('[data-act="editmenu"]')?.addEventListener('click', () => sheet('Bearbeitungsmodus', [
+      [`🛒 Anfragen${reqCount ? ` (${reqCount} offen)` : ''}`, () => go('#/anfragen')],
       ['🗂️ Kategorien ordnen', () => go('#/kategorien')],
       ['🚪 Bearbeiten beenden', () => {
         if (queue.n) return toast('Bitte warten, es wird noch gespeichert …');
-        edit.key = null; LS.del('fundus-edit'); toast('Bearbeitungsmodus beendet.'); route();
+        edit.key = null; edit.priv = null; LS.del('fundus-edit'); toast('Bearbeitungsmodus beendet.'); route();
       }],
     ]));
     $app.querySelectorAll('input[data-newitem]').forEach((inp) => inp.addEventListener('change', () => {
@@ -410,14 +425,15 @@
 
   function catTile(cid) {
     const c = S.cats[cid];
-    const cover = coverItem(cid);
+    const own = !!c.cv;
+    const cover = own ? null : coverItem(cid);
     const n = countIn(cid);
     const subs = children(cid).length;
     const meta = n ? `${n} ${n === 1 ? 'Teil' : 'Teile'}` : subs ? `${subs} Bereiche` : 'noch leer';
     const hue = hueOf(c.n);
     return `
-      <a class="ctile ${cover ? 'has-img' : ''}" href="#/k/${cid}" style="--h:${hue}">
-        ${cover ? `<img data-thumb="${cover}" alt="">` : ''}
+      <a class="ctile ${cover || own ? 'has-img' : ''}" href="#/k/${cid}" style="--h:${hue}">
+        ${own ? `<img data-cover="${cid}" alt="">` : cover ? `<img data-thumb="${cover}" alt="">` : ''}
         <span class="cemoji" aria-hidden="true">${catEmoji(c)}</span>
         <span class="ctext"><strong>${esc(c.n)}</strong><small>${meta}</small></span>
         ${edit.key ? `<button type="button" class="dots" data-catmenu="${cid}" aria-label="Kategorie bearbeiten">⋯</button>` : ''}
@@ -432,10 +448,12 @@
     const it = S.items[id];
     const sub = [it.f?.groesse && 'Gr. ' + it.f.groesse, it.f?.farbe].filter(Boolean).join(' · ');
     return `
-      <a class="tile" href="#/t/${id}" data-ci="${colorOf(it)}">
+      <a class="tile ${isOut(it) ? 'is-out' : ''}" href="#/t/${id}" data-ci="${colorOf(it)}">
         <div class="ph ${it.pc ? '' : 'noimg'}">
           ${it.pc ? `<img data-thumb="${id}" alt="">` : ''}
           <span class="ph-emoji" aria-hidden="true">${catEmoji(S.cats[it.c])}</span>
+          ${stBadge(it)}
+          <button type="button" class="cartbtn ${cart.has(id) ? 'on' : ''}" data-cart="${id}" aria-label="In den Warenkorb">🛒</button>
           ${edit.key ? `<button type="button" class="dots" data-itemmenu="${id}" aria-label="Teil bearbeiten">⋯</button>` : ''}
         </div>
         <div class="tile-label"><strong>${swatch(colorOf(it))}${esc(it.n || 'Ohne Namen')}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</div>
@@ -552,7 +570,7 @@
     const scored = [];
     for (const [id, it] of Object.entries(S.items)) {
       const name = fold(it.n);
-      const hay = [it.n, pathText(it.c), ...Object.values(it.f || {}), ...(it.x || []).flat()].map(fold).join(' \n ');
+      const hay = [it.n, pathText(it.c), isOut(it) ? 'vergeben ' + (it.vg || '') : 'im Fundus', ...Object.values(it.f || {}), ...(it.x || []).flat()].map(fold).join(' \n ');
       if (!tokens.every((t) => hay.includes(t))) continue;
       const score = tokens.filter((t) => name.includes(t)).length;
       scored.push([id, score]);
@@ -612,14 +630,17 @@
         </div>
         <div class="detail-info">
           <h1 class="page-title">${esc(it.n)}</h1>
+          <p class="stline">${stBadge(it)}${edit.key && isOut(it) && it.vg ? ` <span class="muted">für „${esc(it.vg)}“</span>` : ''}</p>
           ${rows.length ? `<table class="facts"><tbody>${rows.map(([k, v]) => `<tr><th scope="row">${esc(k)}</th><td>${nl2br(v)}</td></tr>`).join('')}</tbody></table>`
             : '<p class="muted">Noch keine weiteren Angaben.</p>'}
           <div class="actions">
-            <button type="button" class="btn primary" data-act="pdf">📄 A5-Blatt herunterladen</button>
+            <button type="button" class="btn primary ${cart.has(id) ? 'on' : ''}" data-cart="${id}">${cart.has(id) ? '✓ Im Warenkorb' : '🛒 In den Warenkorb'}</button>
+            <button type="button" class="btn" data-act="pdf">📄 A5-Blatt herunterladen</button>
           </div>
           ${edit.key ? `
           <div class="editrow">
             <a class="btn" href="#/aendern/${id}">✏️ Bearbeiten</a>
+            <button type="button" class="btn" data-status="${id}">${isOut(it) ? '✅ Zurück im Fundus' : '📤 Vergeben'}</button>
             <a class="btn" href="#/kopie/${id}">⧉ Kopie</a>
             <button type="button" class="btn" data-itemmenu="${id}">⋯ Mehr</button>
           </div>` : ''}
@@ -714,7 +735,9 @@
           const key = await sha256('fundus-edit:' + code);
           if (!(await store.checkKey(key))) { err.textContent = 'Der Code stimmt nicht.'; err.hidden = false; btn.disabled = false; return; }
           edit.key = key;
-          LS.set('fundus-edit', { key });
+          edit.priv = CFG.ANFRAGE_PRIV ? await unlockTeamKey(code).catch(() => null) : null;
+          LS.set('fundus-edit', { key, priv: edit.priv });
+          refreshRequestCount();
           close();
           await checkSeed();
           toast('Bearbeitungsmodus an.');
@@ -746,7 +769,7 @@
     const job = queue.p.then(() => store.write(updates)).catch(async (e) => {
       console.warn(e);
       if (e.status === 401 || e.status === 403) {
-        edit.key = null; LS.del('fundus-edit');
+        edit.key = null; edit.priv = null; LS.del('fundus-edit');
         toast('Der Code ist nicht mehr gültig. Bitte neu anmelden.');
       } else toast(e.message && !e.status ? e.message : 'Speichern hat nicht geklappt. Internet prüfen und nochmal versuchen.');
       await refresh(true);
@@ -844,6 +867,8 @@
     ];
     if (i > 0) entries.push(['⬅️ Weiter nach vorne', () => reorder(cid, -1)]);
     if (i < sib.length - 1) entries.push(['➡️ Weiter nach hinten', () => reorder(cid, 1)]);
+    entries.push(['🖼️ Eigenes Titelbild hochladen', () => uploadCover(cid)]);
+    if (c.cv) entries.push(['🧹 Eigenes Titelbild entfernen', () => save({ ['covers/' + cid]: null, ['cats/' + cid + '/cv']: null }, 'Titelbild entfernt.')]);
     entries.push(['📁 Verschieben in …', () => moveCategory(cid)]);
     entries.push(['🗑️ Löschen', () => deleteCategory(cid), 'danger']);
     sheet(`${catEmoji(c)} ${c.n}`, entries);
@@ -899,7 +924,7 @@
       + (its.length ? `\n${its.length} ${its.length === 1 ? 'Teil wird' : 'Teile werden'} nach „${S.cats[pid].n}“ verschoben.` : '');
     if (!confirm(msg)) return;
     const up = {};
-    for (const id of all) up['cats/' + id] = null;
+    for (const id of all) { up['cats/' + id] = null; if (S.cats[id].cv) up['covers/' + id] = null; }
     for (const id of its) up['items/' + id + '/c'] = pid;
     if (location.hash === '#/k/' + cid || all.some((id) => location.hash === '#/k/' + id)) history.replaceState(null, '', pid ? '#/k/' + pid : '#/');
     save(up, 'Kategorie gelöscht.');
@@ -908,6 +933,7 @@
     const it = S.items[id];
     sheet(it.n, [
       ['✏️ Bearbeiten', () => go('#/aendern/' + id)],
+      isOut(it) ? ['✅ Zurück im Fundus', () => setStatus(id, false)] : ['📤 Als vergeben markieren', () => setStatus(id, true)],
       ['⧉ Kopie anlegen (z. B. andere Farbe)', () => go('#/kopie/' + id)],
       ['📁 In andere Kategorie', () => moveItem(id)],
       ['🖼️ Als Titelbild der Kategorie', () => (it.pc ? save({ ['cats/' + it.c + '/cover']: id }, 'Titelbild gesetzt.') : toast('Dieses Teil hat noch kein Foto.'))],
@@ -932,6 +958,249 @@
     save({ ['items/' + id]: null, ['photos/' + id]: null, ['thumbs/' + id]: null }, 'Gelöscht.');
   }
 
+  // =========================================================
+  //  Status (im Fundus / vergeben)
+  // =========================================================
+  const isOut = (it) => it && it.st === 'v';
+  const stBadge = (it) => `<span class="stbadge ${isOut(it) ? 'out' : 'in'}">${isOut(it) ? 'vergeben' : 'im Fundus'}</span>`;
+  function setStatus(id, out) {
+    if (!out) return save({ ['items/' + id + '/st']: null, ['items/' + id + '/vg']: null }, '✅ Wieder im Fundus.');
+    dialog(`
+      <h2>„${esc(S.items[id].n)}“ ist vergeben</h2>
+      <form>
+        <label>Für welche Produktion? <small class="muted">(optional)</small><input name="vg" maxlength="80" placeholder="z. B. Weihnachtsmärchen 2026"></label>
+        <div class="modal-actions"><button type="button" class="btn" data-close>Abbrechen</button><button class="btn primary">Als vergeben markieren</button></div>
+      </form>`, (d, close) => {
+      const f = d.querySelector('form');
+      f.vg.focus();
+      f.addEventListener('submit', (e) => {
+        e.preventDefault(); close();
+        const vg = f.vg.value.trim();
+        save({ ['items/' + id + '/st']: 'v', ['items/' + id + '/vg']: vg || null }, '📤 Als vergeben markiert.');
+      });
+    });
+  }
+
+  // =========================================================
+  //  Eigene Titelbilder für Kategorien
+  // =========================================================
+  function pickImage(cb) {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/*'; inp.className = 'vh';
+    inp.addEventListener('change', () => { const f = inp.files[0]; inp.remove(); if (f) cb(f); });
+    document.body.appendChild(inp);
+    inp.click();
+  }
+  function uploadCover(cid) {
+    pickImage(async (file) => {
+      try {
+        toast('Titelbild wird vorbereitet …');
+        const url = URL.createObjectURL(file);
+        let data;
+        try { data = scaleTo(await loadImage(url), 700, 0.78); } finally { URL.revokeObjectURL(url); }
+        const v = Date.now();
+        await imgCache.set(`c:${cid}:${v}`, data);
+        save({ ['covers/' + cid]: data, ['cats/' + cid + '/cv']: v }, '🖼️ Titelbild gesetzt.');
+      } catch (e) { console.warn(e); toast('Dieses Bild konnte nicht gelesen werden.'); }
+    });
+  }
+  async function getCover(cid) {
+    const c = S.cats[cid];
+    if (!c || !c.cv) return null;
+    const key = `c:${cid}:${c.cv}`;
+    const hit = await imgCache.get(key);
+    if (hit) return hit;
+    const d = await store.cover(cid).catch(() => null);
+    if (d) imgCache.set(key, d);
+    return d;
+  }
+
+  // =========================================================
+  //  Warenkorb (für alle) und Anfragen (für das Fundus-Team)
+  // =========================================================
+  const cart = {
+    get: () => (LS.get('fundus-cart') || []).filter((id) => S.items[id] || !S.loaded),
+    has: (id) => (LS.get('fundus-cart') || []).includes(id),
+    toggle(id) {
+      const c = LS.get('fundus-cart') || [];
+      const i = c.indexOf(id);
+      if (i >= 0) c.splice(i, 1); else c.push(id);
+      LS.set('fundus-cart', c);
+      return i < 0;
+    },
+    clear: () => LS.del('fundus-cart'),
+  };
+  function updateCartUi() {
+    const n = cart.get().length;
+    const pill = document.querySelector('.cartpill');
+    if (pill) { pill.hidden = !n; pill.querySelector('b').textContent = n; }
+    document.querySelectorAll('[data-cart]').forEach((b) => {
+      const on = cart.has(b.dataset.cart);
+      b.classList.toggle('on', on);
+      if (b.classList.contains('btn')) b.textContent = on ? '✓ Im Warenkorb' : '🛒 In den Warenkorb';
+    });
+  }
+  // Verschlüsselung: Anfragen kann nur lesen, wer den Bearbeitungs-Code kennt.
+  const b64e = (buf) => { let s = ''; for (const b of new Uint8Array(buf)) s += String.fromCharCode(b); return btoa(s); };
+  const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const EC = { name: 'ECDH', namedCurve: 'P-256' };
+  async function encryptForTeam(obj) {
+    const eph = await crypto.subtle.generateKey(EC, true, ['deriveKey']);
+    const pub = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', ext: true, ...CFG.ANFRAGE_PUB }, EC, false, []);
+    const aes = await crypto.subtle.deriveKey({ name: 'ECDH', public: pub }, eph.privateKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aes, new TextEncoder().encode(JSON.stringify(obj)));
+    const e = await crypto.subtle.exportKey('jwk', eph.publicKey);
+    return { e: { x: e.x, y: e.y }, iv: b64e(iv), ct: b64e(ct) };
+  }
+  async function unlockTeamKey(code) {
+    const P = CFG.ANFRAGE_PRIV;
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode('fundus-anfragen:' + code), 'PBKDF2', false, ['deriveKey']);
+    const aes = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64d(P.s), iterations: 250000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const pkcs8 = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(P.iv) }, aes, b64d(P.ct));
+    const key = await crypto.subtle.importKey('pkcs8', pkcs8, EC, true, ['deriveKey']);
+    return crypto.subtle.exportKey('jwk', key);
+  }
+  async function decryptRequest(rec, privJwk) {
+    const priv = await crypto.subtle.importKey('jwk', privJwk, EC, false, ['deriveKey']);
+    const pub = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', ext: true, x: rec.e.x, y: rec.e.y }, EC, false, []);
+    const aes = await crypto.subtle.deriveKey({ name: 'ECDH', public: pub }, priv, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(rec.iv) }, aes, b64d(rec.ct));
+    return JSON.parse(new TextDecoder().decode(pt));
+  }
+
+  function showCart() {
+    document.title = 'Warenkorb · Fundus';
+    const ids = cart.get();
+    frame(`
+      <nav class="crumbs"><a href="#/">Fundus</a><span>›</span>Warenkorb</nav>
+      <h1 class="page-title">🛒 Warenkorb</h1>
+      ${ids.length ? `
+        <ul class="cartlist">${ids.map((id) => { const it = S.items[id]; return it ? `
+          <li>
+            <a class="cl-img ph ${it.pc ? '' : 'noimg'}" href="#/t/${id}">${it.pc ? `<img data-thumb="${id}" alt="">` : ''}<span class="ph-emoji">${catEmoji(S.cats[it.c])}</span></a>
+            <div class="cl-text"><strong>${esc(it.n)}</strong><small>${esc([it.f?.nummer && 'Nr. ' + it.f.nummer, it.f?.groesse && 'Gr. ' + it.f.groesse, it.f?.farbe].filter(Boolean).join(' · '))}</small>${isOut(it) ? '<small class="warn">Gerade vergeben – bitte trotzdem anfragen, wir melden uns.</small>' : ''}</div>
+            <button type="button" class="cl-rm" data-rm="${id}" aria-label="Entfernen">✕</button>
+          </li>` : ''; }).join('')}</ul>
+        <form class="itemform cartform">
+          <h2 class="section-title" style="margin:0">Anfrage abschicken</h2>
+          <p class="muted" style="margin:0">Das Fundus-Team sieht deine Anfrage und sucht die Sachen für dich zusammen.</p>
+          <label>Dein Name *<input name="name" required maxlength="80" autocomplete="name"></label>
+          <label>Produktion / Stück *<input name="prod" required maxlength="120" placeholder="z. B. Weihnachtsmärchen 2026"></label>
+          <label>Telefon oder E-Mail<input name="kontakt" maxlength="120" autocomplete="email"></label>
+          <label>Wann brauchst du die Sachen?<input name="wann" maxlength="80" placeholder="z. B. ab 12. Januar"></label>
+          <label>Nachricht<textarea name="notiz" rows="3" maxlength="1000" placeholder="z. B. Rolle, Größen, Fragen"></textarea></label>
+          <div class="form-actions"><button class="btn primary">📨 Anfrage senden</button></div>
+        </form>`
+        : `<div class="empty"><p>Dein Warenkorb ist leer.</p><p>Tippe bei einem Teil auf <b>🛒</b>, um es hinzuzufügen.</p><p><a class="btn" href="#/">Zum Fundus</a></p></div>`}
+    `);
+    $app.querySelector('.cartlist')?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-rm]'); if (!b) return;
+      cart.toggle(b.dataset.rm); showCart();
+    });
+    const form = $app.querySelector('.cartform');
+    if (!form) return;
+    const last = LS.get('fundus-kunde') || {};
+    for (const k of ['name', 'prod', 'kontakt']) if (last[k]) form[k].value = last[k];
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = form.querySelector('.primary'); btn.disabled = true; btn.textContent = 'Wird gesendet …';
+      const val = (k) => form[k].value.trim();
+      const data = {
+        name: val('name'), prod: val('prod'), kontakt: val('kontakt'), wann: val('wann'), notiz: val('notiz'),
+        items: ids.filter((id) => S.items[id]).map((id) => ({ id, n: S.items[id].n, nr: S.items[id].f?.nummer || '' })),
+      };
+      try {
+        const rec = await encryptForTeam(data);
+        await store.sendRequest(rec);
+        LS.set('fundus-kunde', { name: data.name, prod: data.prod, kontakt: data.kontakt });
+        cart.clear();
+        frame(`<div class="empty sent"><div class="big-emoji">🎭</div><h1 class="page-title">Danke, ${esc(data.name)}!</h1>
+          <p>Deine Anfrage mit ${data.items.length} ${data.items.length === 1 ? 'Teil' : 'Teilen'} für „${esc(data.prod)}“ ist angekommen.<br>Das Fundus-Team sucht alles zusammen.</p>
+          <p><a class="btn" href="#/">Zurück zum Fundus</a></p></div>`);
+      } catch (ex) {
+        console.warn(ex);
+        btn.disabled = false; btn.textContent = '📨 Anfrage senden';
+        toast(ex.status === 401 || ex.status === 403 ? 'Anfragen sind noch nicht freigeschaltet (Datenbank-Regeln).' : 'Senden hat nicht geklappt. Internet prüfen und nochmal versuchen.');
+      }
+    });
+  }
+
+  let reqCount = 0;
+  async function refreshRequestCount() {
+    if (!edit.key) return;
+    try {
+      const all = (await store.loadRequests()) || {};
+      reqCount = Object.values(all).filter((r) => r && !r.d).length;
+    } catch { reqCount = 0; }
+    const b = document.querySelector('.editpill .reqn');
+    if (b) { b.hidden = !reqCount; b.textContent = reqCount; }
+  }
+  async function showRequests() {
+    document.title = 'Anfragen · Fundus';
+    frame(`
+      <nav class="crumbs"><a href="#/">Fundus</a><span>›</span>Anfragen</nav>
+      <div class="titlerow"><h1 class="page-title">🛒 Anfragen</h1><button type="button" class="btn small noprint" onclick="print()">🖨 Drucken</button></div>
+      <div id="reqs"><p class="muted">Lädt …</p></div>`);
+    const box = document.getElementById('reqs');
+    if (!edit.priv) { box.innerHTML = '<p class="banner">Zum Lesen der Anfragen bitte einmal <b>Bearbeiten beenden</b> und mit dem Code neu anmelden.</p>'; return; }
+    let all;
+    try { all = (await store.loadRequests()) || {}; } catch (e) {
+      box.innerHTML = `<p class="banner">${e.status === 401 || e.status === 403 ? 'Anfragen sind noch nicht freigeschaltet (Datenbank-Regeln, siehe Einrichtung).' : 'Anfragen konnten nicht geladen werden.'}</p>`; return;
+    }
+    const list = [];
+    for (const [rid, rec] of Object.entries(all)) {
+      if (!rec || !rec.ct) continue;
+      try { list.push({ rid, rec, data: await decryptRequest(rec, edit.priv) }); } catch { list.push({ rid, rec, data: null }); }
+    }
+    list.sort((a, b) => (!!a.rec.d - !!b.rec.d) || (b.rec.t || 0) - (a.rec.t || 0));
+    if (location.hash !== '#/anfragen') return;
+    if (!list.length) { box.innerHTML = '<p class="empty">Noch keine Anfragen.</p>'; return; }
+    const itemRow = (x) => {
+      const it = S.items[x.id];
+      if (!it) return `<li class="gone"><div class="cl-text"><strong>${esc(x.n)}</strong><small>${x.nr ? 'Nr. ' + esc(x.nr) + ' · ' : ''}nicht mehr im Fundus-Verzeichnis</small></div></li>`;
+      return `<li>
+        <a class="cl-img ph ${it.pc ? '' : 'noimg'}" href="#/t/${x.id}">${it.pc ? `<img data-thumb="${x.id}" alt="">` : ''}<span class="ph-emoji">${catEmoji(S.cats[it.c])}</span></a>
+        <div class="cl-text"><strong>${esc(it.n)}</strong>
+          <small>${esc([it.f?.nummer && 'Nr. ' + it.f.nummer, it.f?.groesse && 'Gr. ' + it.f.groesse, it.f?.farbe].filter(Boolean).join(' · '))}</small>
+          <small>📍 ${esc(it.f?.standort || pathText(it.c))}</small></div>
+        ${stBadge(it)}
+      </li>`;
+    };
+    box.innerHTML = list.map(({ rid, rec, data }) => `
+      <article class="reqcard ${rec.d ? 'done' : ''}" data-rid="${rid}">
+        ${data ? `
+          <header>
+            <div><h2>${esc(data.prod || 'Ohne Produktion')}</h2>
+            <p><b>${esc(data.name)}</b>${data.kontakt ? ' · ' + esc(data.kontakt) : ''}${data.wann ? ' · gebraucht: ' + esc(data.wann) : ''}</p>
+            <p class="muted">${rec.t ? new Date(rec.t).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : ''}${rec.d ? ' · erledigt' : ''}</p></div>
+          </header>
+          ${data.notiz ? `<p class="reqnote">${nl2br(data.notiz)}</p>` : ''}
+          <ul class="cartlist">${(data.items || []).map(itemRow).join('')}</ul>
+          <div class="editrow noprint">
+            <button type="button" class="btn" data-out="${rid}">📤 Alle als vergeben markieren</button>
+            <button type="button" class="btn" data-done="${rid}">${rec.d ? '↩️ Wieder öffnen' : '✅ Erledigt'}</button>
+            <button type="button" class="btn danger" data-del="${rid}">🗑️ Löschen</button>
+          </div>` : `<p class="muted">Diese Anfrage kann nicht entschlüsselt werden.</p><div class="editrow noprint"><button type="button" class="btn danger" data-del="${rid}">🗑️ Löschen</button></div>`}
+      </article>`).join('');
+    observeThumbs(box);
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-out],[data-done],[data-del]'); if (!b) return;
+      const rid = b.dataset.out || b.dataset.done || b.dataset.del;
+      const entry = list.find((x) => x.rid === rid);
+      if (b.dataset.out) {
+        const up = {};
+        for (const x of entry.data.items || []) if (S.items[x.id]) { up['items/' + x.id + '/st'] = 'v'; up['items/' + x.id + '/vg'] = entry.data.prod || null; }
+        up['!anfragen/' + rid + '/d'] = true;
+        save(up, '📤 Alles als vergeben markiert.', { render: false }).then(showRequests);
+      } else if (b.dataset.done) {
+        save({ ['!anfragen/' + rid + '/d']: entry.rec.d ? null : true }, null, { render: false }).then(() => { refreshRequestCount(); showRequests(); });
+      } else if (confirm('Diese Anfrage löschen?')) {
+        save({ ['!anfragen/' + rid]: null }, 'Gelöscht.', { render: false }).then(() => { refreshRequestCount(); showRequests(); });
+      }
+    });
+  }
+
   // Menüs (⋯) und „Kategorie hinzufügen“ – einmal für die ganze Seite
     // Kategorie- und Teil-Menüs (⋯) und Dateiauswahl für neue Teile
   $app.addEventListener('click', (e) => {
@@ -939,6 +1208,15 @@
     if (m) { e.preventDefault(); e.stopPropagation(); return catMenu(m.dataset.catmenu); }
     const im = e.target.closest('[data-itemmenu]');
     if (im) { e.preventDefault(); e.stopPropagation(); return itemMenu(im.dataset.itemmenu); }
+    const cb = e.target.closest('[data-cart]');
+    if (cb) {
+      e.preventDefault(); e.stopPropagation();
+      const on = cart.toggle(cb.dataset.cart);
+      updateCartUi();
+      return toast(on ? '🛒 Im Warenkorb – oben rechts abschicken.' : 'Aus dem Warenkorb genommen.');
+    }
+    const sb = e.target.closest('[data-status]');
+    if (sb) { e.preventDefault(); return setStatus(sb.dataset.status, !isOut(S.items[sb.dataset.status])); }
     const add = e.target.closest('[data-addcat]');
     if (add) { e.preventDefault(); return editCategory(null, add.dataset.addcat); }
   });
@@ -1028,6 +1306,11 @@
           <label class="btn photo-add">📷 Foto hinzufügen<input type="file" accept="image/*" multiple class="vh"></label>
         </fieldset>
         <label>Bezeichnung *<input name="n" required maxlength="80" value="${esc(it.n)}" placeholder="z. B. Pullunder blau"></label>
+        <div class="stpick">
+          <label class="st-opt"><input type="radio" name="st" value="" ${isOut(it) && kind === 'aendern' ? '' : 'checked'}><span>✅ im Fundus</span></label>
+          <label class="st-opt out"><input type="radio" name="st" value="v" ${isOut(it) && kind === 'aendern' ? 'checked' : ''}><span>📤 vergeben</span></label>
+        </div>
+        <label class="vgline" ${isOut(it) && kind === 'aendern' ? '' : 'hidden'}>Vergeben für (Produktion)<input name="vg" maxlength="80" value="${esc(kind === 'aendern' ? it.vg || '' : '')}" placeholder="z. B. Weihnachtsmärchen 2026"></label>
         <label>Kategorie *<select name="c" required><option value="">– bitte wählen –</option>${catOptions(it.c)}</select></label>
         ${FIELDS.map((f) => `
           <label>${esc(f.l)}${f.long
@@ -1049,6 +1332,7 @@
     const form = $app.querySelector('.itemform');
     const $plist = form.querySelector('.photo-list');
     const $xlist = form.querySelector('.extra-list');
+    form.querySelectorAll('input[name="st"]').forEach((r) => r.addEventListener('change', () => { form.querySelector('.vgline').hidden = form.st.value !== 'v'; }));
 
     function renderPhotos() {
       $plist.innerHTML = photos.map((p, i) => `
@@ -1117,6 +1401,8 @@
       const obj = { n: form.n.value.trim().replace(/\s+/g, ' '), c: form.c.value, u: now, pc: photos.length, v: photosChanged ? now : (src?.v || 0) };
       if (Object.keys(f).length) obj.f = f;
       if (x.length) obj.x = x;
+      if (form.st.value === 'v') { obj.st = 'v'; const vg = form.vg.value.trim(); if (vg) obj.vg = vg; }
+      if (src?.rc && kind === 'aendern') obj.rc = src.rc;
       const up = { ['items/' + id]: obj };
       if (photosChanged) {
         up['photos/' + id] = photos.length ? photos : null;
@@ -1260,7 +1546,7 @@
   //  Start
   // =========================================================
   route();
-  refresh().then(async () => { if (S.loaded) await checkSeed(); route(); });
+  refresh().then(async () => { if (S.loaded) await checkSeed(); route(); refreshRequestCount(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && !queue.n && !location.hash.match(/^#\/(neu|aendern|kopie)/)) refresh(true).then(() => { if (!document.querySelector('.modal')) route(); });
   });

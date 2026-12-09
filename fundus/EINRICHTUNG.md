@@ -23,6 +23,13 @@ QR-Plakat zum Ausdrucken: **https://simon338-bot.github.io/Essenapp/fundus/plaka
   - mit der Kachel **„＋ Kategorie“** neue Kategorien und Unterkategorien anlegen.
   - Beim Löschen einer Kategorie werden Unterkategorien mitgelöscht, enthaltene Teile wandern eine Ebene höher.
   - Gespeichert wird sofort im Hintergrund; oben am Knopf „Bearbeiten an“ steht dabei „speichert …“.
+- **Status:** Jedes Teil ist „im Fundus“ (grün) oder „vergeben“ (rot), sichtbar als Plakette auf dem Foto.
+  Umschalten über ⋯ am Teil, den Knopf auf der Detailseite oder im Formular; optional mit Produktion.
+- **Eigene Titelbilder:** ⋯ an einer Kategorie → „Eigenes Titelbild hochladen“ (geht auch für leere Kategorien).
+- **Warenkorb:** Besucher tippen bei Teilen auf 🛒, oben rechts erscheint der Warenkorb. Dort Name, Produktion
+  usw. eintragen und „Anfrage senden“. Das Fundus-Team sieht die Anfragen im Bearbeitungsmodus über
+  „Bearbeiten an“ → „🛒 Anfragen“ (mit Fotos, Nr., Standort), kann sie drucken, alle Teile auf „vergeben“ setzen,
+  erledigen oder löschen. Anfragen werden verschlüsselt gespeichert; lesen kann sie nur, wer den Code kennt.
 - Beim allerersten Anmelden werden Startkategorien angelegt (Damen, Herren, Kinder, Non-binär, Allgemein & Unisex, Kostümteile, Perücken, Hüte, Schuhe,
   Accessoires – jeweils mit Unterkategorien). Alles lässt sich danach ändern.
 
@@ -48,7 +55,11 @@ durch die Regeln aus dem Chat → **„Veröffentlichen“**. Aufbau:
         ".read": true,
         ".write": "newData.parent().child('wk/k').val() === 'SCHLÜSSEL' && newData.parent().child('wk/t').val() === now"
       },
-      "wk": { ".write": "newData.child('k').val() === 'SCHLÜSSEL'" }
+      "wk": { ".write": "newData.child('k').val() === 'SCHLÜSSEL'" },
+      "anfragen": {
+        ".read": true,
+        "$id": { ".write": "(!data.exists() && newData.child('ct').isString() && newData.child('ct').val().length < 30000) || (newData.parent().parent().child('wk/k').val() === 'SCHLÜSSEL' && newData.parent().parent().child('wk/t').val() === now)" }
+      }
     }
   }
 }
@@ -63,6 +74,10 @@ node -e 'console.log(require("crypto").createHash("sha256").update("fundus-edit:
 ```
 
 Alle, die angemeldet waren, müssen sich danach mit dem neuen Code neu anmelden.
+
+Außerdem müssen die Schlüssel für die Anfragen (`ANFRAGE_PUB` / `ANFRAGE_PRIV` in `config.js`) neu erzeugt
+werden: Der private Schlüssel ist mit `fundus-anfragen:NEUERCODE` verschlüsselt (PBKDF2-SHA-256, 250 000
+Runden, AES-GCM). Am einfachsten Claude darum bitten. Alte Anfragen sind danach nicht mehr lesbar.
 
 ## Gut zu wissen
 
