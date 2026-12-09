@@ -1140,7 +1140,7 @@
     document.title = 'Anfragen · Fundus';
     frame(`
       <nav class="crumbs"><a href="#/">Fundus</a><span>›</span>Anfragen</nav>
-      <div class="titlerow"><h1 class="page-title">🛒 Anfragen</h1><button type="button" class="btn small noprint" onclick="print()">🖨 Drucken</button></div>
+      <div class="titlerow"><h1 class="page-title">🛒 Anfragen</h1><button type="button" class="btn small noprint" data-pdfall hidden>📄 Alle offenen als PDF</button></div>
       <div id="reqs"><p class="muted">Lädt …</p></div>`);
     const box = document.getElementById('reqs');
     if (!edit.priv) { box.innerHTML = '<p class="banner">Zum Lesen der Anfragen bitte einmal <b>Bearbeiten beenden</b> und mit dem Code neu anmelden.</p>'; return; }
@@ -1178,13 +1178,25 @@
           ${data.notiz ? `<p class="reqnote">${nl2br(data.notiz)}</p>` : ''}
           <ul class="cartlist">${(data.items || []).map(itemRow).join('')}</ul>
           <div class="editrow noprint">
+            <button type="button" class="btn primary" data-pdf1="${rid}">📄 Packliste (PDF)</button>
             <button type="button" class="btn" data-out="${rid}">📤 Alle als vergeben markieren</button>
             <button type="button" class="btn" data-done="${rid}">${rec.d ? '↩️ Wieder öffnen' : '✅ Erledigt'}</button>
             <button type="button" class="btn danger" data-del="${rid}">🗑️ Löschen</button>
           </div>` : `<p class="muted">Diese Anfrage kann nicht entschlüsselt werden.</p><div class="editrow noprint"><button type="button" class="btn danger" data-del="${rid}">🗑️ Löschen</button></div>`}
       </article>`).join('');
     observeThumbs(box);
+    const pdfAll = $app.querySelector('[data-pdfall]');
+    const open = list.filter((x) => x.data && !x.rec.d);
+    pdfAll.hidden = !open.length;
+    const runPdf = async (btn, entries) => {
+      btn.disabled = true; const old = btn.textContent; btn.textContent = 'Wird erstellt …';
+      try { await makeRequestPdf(entries); } catch (err) { console.error(err); toast('Die Packliste konnte nicht erstellt werden.'); }
+      btn.disabled = false; btn.textContent = old;
+    };
+    pdfAll.onclick = () => runPdf(pdfAll, open);
     box.addEventListener('click', (e) => {
+      const pb = e.target.closest('[data-pdf1]');
+      if (pb) return runPdf(pb, list.filter((x) => x.rid === pb.dataset.pdf1));
       const b = e.target.closest('[data-out],[data-done],[data-del]'); if (!b) return;
       const rid = b.dataset.out || b.dataset.done || b.dataset.del;
       const entry = list.find((x) => x.rid === rid);
@@ -1452,6 +1464,78 @@
         c += run - 1;
       }
     }
+  }
+  // ---------- Packliste für Anfragen (A4) ----------
+  async function makeRequestPdf(entries) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
+    const W = 210, H = 297, M = 15, CW = W - 2 * M;
+    const ink = [24, 22, 20], soft = [110, 104, 98], line = [215, 208, 198], accent = [150, 28, 38];
+    const logo = await getLogoPng();
+    const t = (txt, x, y, size, style = 'normal', color = ink, opts) => { doc.setFont('helvetica', style); doc.setFontSize(size); doc.setTextColor(...color); doc.text(txt, x, y, opts); };
+    let y;
+    const head = () => {
+      const lh = 12, lw = (logo.w / logo.h) * lh;
+      doc.addImage(logo.data, 'PNG', M - 1, M - 3, lw, lh);
+      t('FUNDUS · PACKLISTE', W - M, M + 3, 9, 'bold', accent, { align: 'right' });
+      y = M + lh + 1;
+      doc.setDrawColor(...ink); doc.setLineWidth(0.5); doc.line(M, y, W - M, y);
+      y += 9;
+    };
+    const need = (h) => { if (y + h > H - M) { doc.addPage(); head(); } };
+    for (let n = 0; n < entries.length; n++) {
+      const { rec, data } = entries[n];
+      if (n) doc.addPage();
+      head();
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(20);
+      const title = doc.splitTextToSize(data.prod || 'Ohne Produktion', CW);
+      t(title, M, y, 20, 'bold'); y += title.length * 8;
+      const meta = [data.name, data.kontakt, data.wann && 'gebraucht: ' + data.wann, rec.t && 'angefragt: ' + new Date(rec.t).toLocaleDateString('de-DE')].filter(Boolean).join('   ·   ');
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+      const ml = doc.splitTextToSize(meta, CW); t(ml, M, y, 10, 'normal', soft); y += ml.length * 4.6 + 2;
+      if (data.notiz) {
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+        const nl = doc.splitTextToSize(data.notiz, CW - 8);
+        doc.setFillColor(255, 248, 224); doc.roundedRect(M, y - 1, CW, nl.length * 4.6 + 6, 2, 2, 'F');
+        t(nl, M + 4, y + 4, 10); y += nl.length * 4.6 + 9;
+      }
+      const items = data.items || [];
+      t(`${items.length} ${items.length === 1 ? 'Teil' : 'Teile'}`, M, y + 2, 10, 'bold'); y += 6;
+      const RH = 30, IMG = 24;
+      for (const x of items) {
+        need(RH);
+        const it = S.items[x.id];
+        doc.setDrawColor(...line); doc.setLineWidth(0.3); doc.line(M, y, W - M, y);
+        // Kästchen zum Abhaken
+        doc.setDrawColor(...ink); doc.setLineWidth(0.4); doc.rect(M, y + RH / 2 - 3.5, 7, 7);
+        const ix = M + 12;
+        const thumb = it ? await getThumb(x.id) : null;
+        if (thumb) {
+          try {
+            const im = await loadImage(thumb);
+            const sc = Math.min(IMG / im.naturalWidth, IMG / im.naturalHeight);
+            const w = im.naturalWidth * sc, h = im.naturalHeight * sc;
+            doc.addImage(thumb, 'JPEG', ix + (IMG - w) / 2, y + (RH - h) / 2, w, h);
+          } catch { /* ohne Bild */ }
+        } else { doc.setFillColor(239, 235, 229); doc.roundedRect(ix, y + 3, IMG, IMG, 2, 2, 'F'); }
+        const tx = ix + IMG + 6, tw = W - M - tx - 30;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
+        const name = doc.splitTextToSize((it ? it.n : x.n) || '', tw).slice(0, 2);
+        t(name, tx, y + 8, 12, 'bold');
+        let ty = y + 8 + name.length * 5;
+        const det = it ? [it.f?.groesse && 'Gr. ' + it.f.groesse, it.f?.farbe].filter(Boolean).join('  ·  ') : 'nicht mehr im Verzeichnis';
+        if (det) { t(det, tx, ty, 9.5, 'normal', soft); ty += 4.5; }
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5);
+        if (it) t(doc.splitTextToSize('Standort: ' + (it.f?.standort || pathText(it.c)), tw)[0], tx, ty, 9.5, 'normal', ink);
+        const nr = (it && it.f?.nummer) || x.nr;
+        if (nr) t('Nr. ' + nr, W - M, y + 9, 13, 'bold', ink, { align: 'right' });
+        if (it && isOut(it)) t('vergeben', W - M, y + 15, 8.5, 'bold', accent, { align: 'right' });
+        y += RH;
+      }
+      doc.setDrawColor(...line); doc.line(M, y, W - M, y);
+    }
+    const nm = entries.length === 1 ? (entries[0].data.prod || 'Anfrage') : 'Anfragen';
+    doc.save(`Packliste - ${nm.replace(/[\\/:*?"<>|]+/g, ' ').trim()}.pdf`);
   }
   async function makePdf(id) {
     const it = S.items[id];
