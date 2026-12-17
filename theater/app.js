@@ -2,7 +2,7 @@
 /* Bühnenton – Töne fürs Theater.
    Alles läuft auf dem Gerät: Tondateien liegen in IndexedDB, die App selbst im Service-Worker-Cache. */
 
-const APP_VERSION = 15;
+const APP_VERSION = 16;
 
 /* ===================== Helfer ===================== */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1487,16 +1487,41 @@ function listPreviewBtn(m) {
 }
 const stopKey = (k) => { const v = voices.get(k); if (v) v.stop(); };
 
+/* Suchfeld über Listen: blendet Zeilen ([data-s]) aus, die nicht passen; Ordner-Überschriften ([data-g]) ohne Treffer auch */
+const norm = (x) => String(x || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[_\-.]+/g, ' ');
+function searchBox(list, placeholder) {
+  const inp = h('input', { class: 'inp search', type: 'search', placeholder: placeholder || 'Suchen …', autocomplete: 'off' });
+  const none = h('p', { class: 'hint', style: 'display:none' }, 'Nichts gefunden.');
+  const apply = () => {
+    const words = norm(inp.value).split(/\s+/).filter(Boolean);
+    let hits = 0;
+    const groups = new Map();
+    list.querySelectorAll('[data-s]').forEach((row) => {
+      const ok = words.every((w) => row.dataset.s.includes(w));
+      row.style.display = ok ? '' : 'none';
+      if (ok) hits++;
+      if (row.dataset.g) groups.set(row.dataset.g, (groups.get(row.dataset.g) || 0) + (ok ? 1 : 0));
+    });
+    list.querySelectorAll('[data-gl]').forEach((g) => { g.style.display = groups.get(g.dataset.gl) ? '' : 'none'; });
+    none.style.display = words.length && !hits ? '' : 'none';
+  };
+  inp.addEventListener('input', apply);
+  const box = h('div', { class: 'searchwrap' }, inp, none);
+  box.apply = apply;
+  return box;
+}
 function chooseImported(onPick) {
   const items = [...audioMeta.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
   const list = h('div', { class: 'lib' });
   if (!items.length) list.append(h('p', { class: 'hint' }, 'Es wurden noch keine Töne importiert.'));
   let m;
   for (const a of items) {
-    list.append(h('div', { class: 'librow pick', onclick: () => { stopKey('libprev'); m.close(); onPick(a.id); } },
+    list.append(h('div', { class: 'librow pick', 'data-s': norm(a.name), onclick: () => { stopKey('libprev'); m.close(); onPick(a.id); } },
       listPreviewBtn(a), h('div', { class: 'libname' }, baseName(a.name), h('small', null, fmt(a.duration) + ' · ' + a.name))));
   }
-  m = modal({ title: 'Importierten Ton wählen', body: list, done: null, onCancel: () => stopKey('libprev'), small: true });
+  const sb = searchBox(list, 'Ton suchen …');
+  m = modal({ title: 'Importierten Ton wählen', body: h('div', null, items.length > 3 ? sb : null, list), done: null, onCancel: () => stopKey('libprev'), small: true });
+  if (items.length > 3 && !isIOS()) setTimeout(() => sb.firstChild.focus(), 50);
 }
 
 /* ---------- Zusammenschneiden: Töne und Stille hintereinanderlegen → neuer Ton ---------- */
@@ -1573,15 +1598,17 @@ function chooseTile(onPick) {
     const ts = f.tiles.filter((t) => audioMeta.has(t.audioId));
     if (!ts.length) continue;
     any = true;
-    list.append(h('div', { class: 'flabel', style: 'margin-top:10px' }, f.name));
+    list.append(h('div', { class: 'flabel', 'data-gl': f.id, style: 'margin-top:10px' }, f.name));
     for (const t of ts) {
       const meta = audioMeta.get(t.audioId), r = region(t, meta.duration);
-      list.append(h('div', { class: 'librow pick', onclick: () => { stopKey('libprev'); m.close(); onPick(t); } },
+      list.append(h('div', { class: 'librow pick', 'data-s': norm(t.name + ' ' + meta.name + ' ' + f.name), 'data-g': f.id, onclick: () => { stopKey('libprev'); m.close(); onPick(t); } },
         listPreviewBtn(meta), h('div', { class: 'libname' }, t.name || 'Ohne Namen', h('small', null, fmt(r.end - r.start) + (r.start > 0 || r.end < meta.duration ? ' · mit Schnitt aus dem Kasten' : '')))));
     }
   }
   if (!any) list.append(h('p', { class: 'hint' }, 'Es gibt noch keine Kästen mit Ton.'));
-  m = modal({ title: 'Kasten wählen', body: list, done: null, onCancel: () => stopKey('libprev'), small: true });
+  const sb = searchBox(list, 'Kasten suchen …');
+  m = modal({ title: 'Kasten wählen', body: h('div', null, any ? sb : null, list), done: null, onCancel: () => stopKey('libprev'), small: true });
+  if (any && !isIOS()) setTimeout(() => sb.firstChild.focus(), 50);
 }
 /* opts: { parts, name, onDone(meta) } */
 function openSpliceDialog(opts = {}) {
@@ -1782,7 +1809,52 @@ function openTileDialog(folder, tile) {
 
   /* ----- Schnitt-Editor ----- */
   const reg = () => region(t, ed.dur);
-  let cv, posL, remL, playB, lblS, lblL, lblE, pan, zoomL;
+  let cv, posL, remL, playB, lblS, lblL, lblE, pan, zoomL, cutL, cutPrevB, cutGoB;
+  const cutSel = () => (ed.cutA != null && ed.cutB != null && Math.abs(ed.cutB - ed.cutA) >= 0.02
+    ? [Math.min(ed.cutA, ed.cutB), Math.max(ed.cutA, ed.cutB)] : null);
+  const cutParts = () => {
+    const c = cutSel(), m = audioMeta.get(t.audioId);
+    if (!c || !m) return null;
+    const nm = t.name || baseName(m.name);
+    return [{ type: 'audio', audioId: m.id, label: nm + ' (Teil 1)', start: 0, end: c[0], cut: true },
+      { type: 'audio', audioId: m.id, label: nm + ' (Teil 2)', start: c[1], end: ed.dur, cut: true }].filter((p) => p.end - p.start > 0.005);
+  };
+  async function previewCut() {
+    if (voices.get('preview')) { stopKey('preview'); return; }
+    const parts = cutParts();
+    if (!parts) { toast('Bitte zuerst „Von hier“ und „Bis hier“ setzen.'); return; }
+    ensureCtx();
+    try {
+      const r = await renderParts(parts);
+      const c = cutSel();
+      const from = Math.max(0, c[0] - 3); // 3 Sekunden vor der Schnittstelle anfangen
+      const v = new Voice('preview', { volume: t.volume, fadeIn: 0, fadeOut: 0, start: 0, end: null }, r.buf);
+      voices.set('preview', v); v.play(from, 0); watchVoice(v); changed();
+      toast('Spielt ab 3 Sekunden vor der Schnittstelle.');
+    } catch (e) { toast(e.message, 4000); }
+  }
+  async function doCut() {
+    const parts = cutParts(), c = cutSel();
+    if (!parts) { toast('Bitte zuerst „Von hier“ und „Bis hier“ setzen.'); return; }
+    stopKey('preview');
+    const m = audioMeta.get(t.audioId), cutLen = c[1] - c[0];
+    const b = busy('Stück wird herausgeschnitten …');
+    try {
+      const r = await renderParts(parts);
+      const nm = await saveRendered(r, baseName(m.name) + ' (gekürzt).wav', parts);
+      // Start/Ende des Kastens an die neue, kürzere Datei anpassen
+      const map = (x) => (x <= c[0] ? x : x >= c[1] ? x - cutLen : c[0]);
+      const oldS = region(t, ed.dur).start, oldE = region(t, ed.dur).end, keepName = t.name;
+      setAudio(nm.id);
+      t.name = keepName; nameIn.value = keepName;
+      t.start = r3(map(oldS));
+      const ne = map(oldE);
+      t.end = ne >= nm.duration - 0.0005 ? null : r3(ne);
+      ed.cutA = ed.cutB = null;
+      toast('Stück herausgeschnitten (' + secs(cutLen) + ' kürzer). „Abbrechen“ macht es rückgängig, „Fertig“ speichert.', 5000);
+    } catch (e) { toast('Herausschneiden fehlgeschlagen: ' + e.message, 5000); }
+    finally { b.done(); }
+  }
   const step = () => ((ed.v1 - ed.v0) < 6 ? 0.01 : 0.1);
   const r3 = (v) => Math.round(v * 1000) / 1000;
   function setStart(v) {
@@ -1823,6 +1895,7 @@ function openTileDialog(folder, tile) {
     catch (e) { if (token === ed.token) edWrap.firstChild.textContent = 'Der Ton konnte nicht geladen werden.'; return; }
     if (token !== ed.token) return;
     ed.buf = buf; ed.hp = hiPeaks(m.id, buf); ed.dur = buf.duration; ed.v0 = 0; ed.v1 = ed.dur; ed.cursor = reg().start;
+    ed.cutA = ed.cutB = null;
     buildEditor();
   }
   function buildEditor() {
@@ -1856,7 +1929,18 @@ function openTileDialog(folder, tile) {
           repeatBtn('left', () => setEnd(reg().end - step()), 'früher'),
           repeatBtn('right', () => setEnd(reg().end + step()), 'später'),
           h('button', { class: 'btn sm', onclick: () => setEnd(ed.cursor) }, 'auf Abspielstelle'))),
-      h('p', { class: 'hint' }, 'Grüne Linie = Start, rote Linie = Ende: einfach mit dem Finger verschieben. Tippen in die Wellenform setzt die Abspielstelle. Mit „Näher ran“ kannst du ganz genau schneiden.'));
+      h('p', { class: 'hint' }, 'Grüne Linie = Start, rote Linie = Ende: einfach mit dem Finger verschieben. Tippen in die Wellenform setzt die Abspielstelle. Mit „Näher ran“ kannst du ganz genau schneiden.'),
+      h('div', { class: 'cutbox' },
+        h('div', { class: 'cuthead' }, h('span', { class: 'cutic', html: ICONS.cut }), h('b', null, 'Stück aus der Mitte herausschneiden')),
+        h('p', { class: 'hint', style: 'margin:4px 0 8px' }, 'In die Wellenform tippen (oder abspielen und anhalten), dann „Von hier“. Danach zur zweiten Stelle und „Bis hier“. Das blaue Stück wird entfernt, der Rest nahtlos zusammengefügt.'),
+        h('div', { class: 'cutrow' },
+          h('button', { class: 'btn sm', onclick: () => { ed.cutA = r3(ed.cursor); drawEd(); } }, '⟦ Von hier'),
+          h('button', { class: 'btn sm', onclick: () => { ed.cutB = r3(ed.cursor); drawEd(); } }, 'Bis hier ⟧'),
+          cutL = h('span', { class: 'cutl' }),
+          h('button', { class: 'btn sm', onclick: () => { ed.cutA = ed.cutB = null; drawEd(); } }, 'Auswahl löschen')),
+        h('div', { class: 'cutrow' },
+          cutPrevB = h('button', { class: 'btn sm', onclick: previewCut }, '▶ Probehören ohne das Stück'),
+          cutGoB = h('button', { class: 'btn sm primary', onclick: doCut }, '✂ Herausschneiden'))));
     cv.addEventListener('pointerdown', onEdDown);
     requestAnimationFrame(drawEd);
   }
@@ -1884,6 +1968,28 @@ function openTileDialog(folder, tile) {
     };
     marker(xs, '#1f9d3a', false);
     marker(xe, '#d62d20', true);
+    // Auswahl zum Herausschneiden (blau, schraffiert)
+    const sel = cutSel();
+    if (sel) {
+      const a = Math.max(0, xOf(sel[0], w)), bx = Math.min(w, xOf(sel[1], w));
+      if (bx > a) {
+        g.fillStyle = 'rgba(10,100,255,.35)'; g.fillRect(a, 0, bx - a, hh);
+        g.save(); g.beginPath(); g.rect(a, 0, bx - a, hh); g.clip();
+        g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 2;
+        for (let x = a - hh; x < bx; x += 14) { g.beginPath(); g.moveTo(x, hh); g.lineTo(x + hh, 0); g.stroke(); }
+        g.restore();
+      }
+    }
+    for (const v of [ed.cutA, ed.cutB]) {
+      if (v == null) continue;
+      const x = xOf(v, w);
+      if (x >= -2 && x <= w + 2) { g.fillStyle = '#0a5cff'; g.fillRect(x - 1.5, 0, 3, hh); }
+    }
+    if (cutL) {
+      cutL.textContent = sel ? 'von ' + fmt2(sel[0]) + ' bis ' + fmt2(sel[1]) + ' (' + secs(sel[1] - sel[0]) + ' weg)'
+        : ed.cutA != null ? 'von ' + fmt2(ed.cutA) + ' bis …' : ed.cutB != null ? '… bis ' + fmt2(ed.cutB) : 'noch nichts markiert';
+      cutGoB.disabled = !sel; cutPrevB.disabled = !sel;
+    }
     const xc = xOf(ed.cursor, w);
     if (xc >= 0 && xc <= w) { g.fillStyle = '#111'; g.fillRect(xc - 1, 0, 2, hh); }
     lblS.textContent = 'Start ' + fmt2(r.start);
@@ -2088,12 +2194,13 @@ function openSettings() {
 }
 function openLibrary() {
   const list = h('div', { class: 'lib' });
+  const sb = searchBox(list, 'Tondatei suchen …');
   const usage = () => {
     const u = new Map();
     for (const f of state.folders) for (const t of f.tiles) if (t.audioId) u.set(t.audioId, (u.get(t.audioId) || 0) + 1);
     return u;
   };
-  const fill = () => {
+  let fill = () => {
     list.textContent = '';
     const u = usage();
     const items = [...audioMeta.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
@@ -2108,7 +2215,7 @@ function openLibrary() {
     }
     for (const a of items) {
       const n = u.get(a.id) || 0;
-      list.append(h('div', { class: 'librow' }, listPreviewBtn(a),
+      list.append(h('div', { class: 'librow', 'data-s': norm(a.name) }, listPreviewBtn(a),
         h('div', { class: 'libname' }, a.name, h('small', null, fmt(a.duration) + ' · ' + mb(a.size || 0) + ' · ' + (n ? 'in ' + n + (n === 1 ? ' Kasten' : ' Kästen') : 'unbenutzt'))),
         h('button', { class: 'btn sm danger', onclick: async () => {
           if (!await confirmDlg(n ? '„' + a.name + '“ wird in ' + n + (n === 1 ? ' Kasten' : ' Kästen') + ' benutzt. Trotzdem löschen? Die Kästen bleiben dann ohne Ton.' : '„' + a.name + '“ löschen?', 'Löschen', true)) return;
@@ -2118,8 +2225,10 @@ function openLibrary() {
         } }, 'Löschen')));
     }
   };
+  const fill0 = fill;
+  fill = () => { fill0(); sb.apply(); };
   fill();
-  modal({ title: 'Tondateien', body: list, cancel: null, small: true, onDone: () => stopKey('libprev') });
+  modal({ title: 'Tondateien', body: h('div', null, sb, list), cancel: null, small: true, onDone: () => stopKey('libprev') });
 }
 async function deleteAudio(id) {
   for (const v of [...voices.values()]) if (v.tile.audioId === id) v.stop();
@@ -2315,6 +2424,8 @@ function infoContent() {
         h('li', null, h('b', null, 'Zusammenschneiden'), ': im Bearbeiten-Modus das Feld „Zusammenschneiden“ (am Ende der Kästen) oder im Kasten „Zusammenschneiden …“. Kästen, Töne und Stille (z. B. 5 s) hinzufügen, mit ▲▼ sortieren, anhören, „Erstellen“ = neuer Ton. Später über „Zusammenschnitt ändern …“ anpassbar.'),
         h('li', null, h('b', null, 'Kasten antippen'), ' = Name, Ton (aus Dateien oder Fotos/Videos), Farbe, Lautstärke, Ein-/Ausblenden (bis 10 s), Endlosschleife, Solo, Nur solange gedrückt.'),
         h('li', null, h('b', null, 'Schneiden'), ': grüne Linie = Start, rote Linie = Ende verschieben. „Näher ran“ zum genauen Schneiden, ◀ ▶ für Feinschritte, ▶ zum Reinhören.'),
+        h('li', null, h('b', null, 'Mitte herausschneiden'), ': im Kasten unter der Wellenform. In die Wellenform tippen → „Von hier“, zur zweiten Stelle tippen → „Bis hier“, mit „Probehören“ prüfen, dann „Herausschneiden“ und „Fertig“.'),
+        h('li', null, h('b', null, 'Suchen'), ': bei „Schon importiert …“, „+ Kasten“ und „Tondateien verwalten“ oben ins Suchfeld tippen.'),
         h('li', null, h('b', null, 'Verschieben'), ': iPad – Kasten kurz gedrückt halten und ziehen. Laptop – mit gedrückter Maustaste ziehen. Auf einen Ordner-Reiter ziehen = in diesen Ordner.'),
         h('li', null, h('b', null, '+ Ordner'), ' = neuer Ordner. Aktiven Reiter antippen = umbenennen, Kastengröße, Reihenfolge, löschen.'))),
     sec('Teilen & Sichern', false,

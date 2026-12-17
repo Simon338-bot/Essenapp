@@ -300,3 +300,13 @@ body.has-master #main { padding-right: calc(80px + env(safe-area-inset-right)); 
 .sptotal { margin-top: 8px; font-size: 14px; color: #555; font-weight: 600; }
 .fxbox { background: #f5f5f7; border-radius: 12px; padding: 8px 12px; margin: 6px 0 10px; }
 .fxbox .prow { padding: 4px 0; }
+/* Suchfeld */
+.searchwrap { position: sticky; top: -16px; background: #fff; padding: 2px 0 10px; z-index: 2; }
+.inp.search { font-size: 17px; padding: 10px 12px 10px 36px; border-radius: 10px; background: #f0f0f3 url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="%238e8e93" stroke-width="2.2"/><path d="M15.5 15.5 21 21" stroke="%238e8e93" stroke-width="2.2" stroke-linecap="round"/></svg>') no-repeat 10px center / 18px; border-color: transparent; }
+/* Mitte herausschneiden */
+.cutbox { background: #eef4ff; border-radius: 12px; padding: 10px 12px; margin-top: 10px; }
+.cuthead { display: flex; align-items: center; gap: 8px; color: #0a4fd6; }
+.cutic { display: flex; font-size: 20px; }
+.cutrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.cutl { font-size: 14px; color: #333; font-variant-numeric: tabular-nums; flex: 1; min-width: 150px; }
+.cutrow .btn:disabled { opacity: .4; }
