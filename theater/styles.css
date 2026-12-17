@@ -72,7 +72,11 @@ svg { width: 1em; height: 1em; fill: currentColor; flex: none; }
   text-align: center; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); transition: filter .1s; }
 .tile:active { filter: brightness(.9); }
 .tile .prog { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); background: rgba(255,255,255,.3); pointer-events: none; }
-.tile .thead { position: relative; font-weight: 650; font-size: var(--fs); line-height: 1.15; max-height: 2.35em; overflow: hidden; padding: 0 14px; word-break: break-word; }
+.tile .thead { position: relative; font-weight: 650; font-size: var(--fs); line-height: 1.15; max-height: 2.35em; overflow: hidden; padding: 0 14px;
+  /* lange Wörter mit Bindestrich an der Silbe trennen (deutsches Wörterbuch des Geräts); notfalls Schrift verkleinern */
+  -webkit-hyphens: auto; hyphens: auto; hyphenate-limit-chars: 8 4 3; overflow-wrap: normal; word-break: normal; }
+.tile .thead.brk { overflow-wrap: anywhere; }
+body.editing .tile .thead { padding: 0 30px; }
 .tile .wwrap { position: relative; flex: 1; min-height: 0; }
 .tile canvas.wave { position: absolute; inset: 0; width: 100%; height: 100%; }
 .tile .times { position: relative; display: flex; justify-content: space-between; font-size: calc(var(--fs) * .88); font-variant-numeric: tabular-nums; }

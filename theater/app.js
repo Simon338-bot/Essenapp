@@ -2,7 +2,7 @@
 /* Bühnenton – Töne fürs Theater.
    Alles läuft auf dem Gerät: Tondateien liegen in IndexedDB, die App selbst im Service-Worker-Cache. */
 
-const APP_VERSION = 16;
+const APP_VERSION = 17;
 
 /* ===================== Helfer ===================== */
 const $ = (s, el = document) => el.querySelector(s);
@@ -998,7 +998,22 @@ function tileEl(t) {
   tileRefs.set(t.id, { el, prog, elp, rem, cv, ic: stIc, tile: t, idleRem, st: 'idle', on: false });
   return el;
 }
+/* Kastennamen einpassen: wenn ein Wort nicht in die Breite passt oder der Name mehr als 2 Zeilen braucht,
+   die Schrift schrittweise verkleinern (bis 60 %); erst ganz zuletzt mitten im Wort umbrechen */
+function fitTitles() {
+  for (const ref of tileRefs.values()) {
+    const el = ref.el.querySelector('.thead');
+    if (!el || !el.isConnected) continue;
+    el.style.fontSize = ''; el.classList.remove('brk');
+    let fs = parseFloat(getComputedStyle(el).fontSize);
+    const min = fs * 0.6;
+    const over = () => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+    for (let i = 0; i < 24 && over() && fs > min; i++) { fs -= 0.75; el.style.fontSize = fs + 'px'; }
+    if (el.scrollWidth > el.clientWidth + 1) el.classList.add('brk');
+  }
+}
 function drawTileWaves() {
+  fitTitles();
   for (const ref of tileRefs.values()) {
     const meta = audioMeta.get(ref.tile.audioId);
     if (!meta || !ref.cv.isConnected) continue;
