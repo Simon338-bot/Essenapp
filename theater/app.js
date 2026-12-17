@@ -2,7 +2,7 @@
 /* Bühnenton – Töne fürs Theater.
    Alles läuft auf dem Gerät: Tondateien liegen in IndexedDB, die App selbst im Service-Worker-Cache. */
 
-const APP_VERSION = 13;
+const APP_VERSION = 15;
 
 /* ===================== Helfer ===================== */
 const $ = (s, el = document) => el.querySelector(s);
@@ -59,6 +59,7 @@ const ICONS = {
   pen: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
   grip: '<svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></svg>',
   gear: '<svg viewBox="0 0 24 24"><path d="M4 7h9M18 7h2M4 17h3M12 17h8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="15.5" cy="7" r="2.6" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="9.5" cy="17" r="2.6" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>',
+  cut: '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="18" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.6 7.6 20 17M8.6 16.4 20 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   multi: '<svg viewBox="0 0 24 24"><path d="M12 3v11M7.5 9.5 12 14l4.5-4.5M4 19h16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
@@ -146,7 +147,7 @@ const newFolder = (name) => ({ id: uid(), name, size: 'M', tiles: [] });
 function newTile(folder) {
   const last = folder && folder.tiles[folder.tiles.length - 1];
   return { id: uid(), name: '', audioId: null, color: last ? last.color : 'green', volume: NEW_VOLUME, fadeIn: 0, fadeOut: 0,
-    start: 0, end: null, loop: false, solo: false, hold: false };
+    start: 0, end: null, loop: false, solo: false, hold: false, echo: 0, echoTime: 0.35, hall: 0 };
 }
 const activeFolder = () => state.folders.find((f) => f.id === state.activeFolder) || state.folders[0];
 const folderById = (id) => state.folders.find((f) => f.id === id);
@@ -158,6 +159,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 200);
 }
+function saveNow() { dirty = true; return flushSave(); } // wichtige Änderungen sofort sichern
 function flushSave() {
   clearTimeout(saveTimer);
   if (!dirty) return Promise.resolve();
@@ -189,8 +191,8 @@ function onSaveConflict() {
     onDone: () => { location.reload(); } });
   return m;
 }
-const metaOf = (r) => ({ id: r.id, name: r.name, type: r.type, size: r.size, duration: r.duration, peaks: r.peaks, peakMax: r.peakMax || 1 });
-const infoOf = (r) => ({ id: r.id, name: r.name, type: r.type, size: r.size, duration: r.duration, peaks: r.peaks, peakMax: r.peakMax || 1, added: r.added });
+const metaOf = (r) => ({ id: r.id, name: r.name, type: r.type, size: r.size, duration: r.duration, peaks: r.peaks, peakMax: r.peakMax || 1, recipe: r.recipe || null });
+const infoOf = (r) => ({ id: r.id, name: r.name, type: r.type, size: r.size, duration: r.duration, peaks: r.peaks, peakMax: r.peakMax || 1, added: r.added, recipe: r.recipe || null });
 
 async function load() {
   const s = await idbGet('kv', 'state');
@@ -231,6 +233,29 @@ function makeCtx() {
   master.connect(ctx.destination);
   ctxStuck = false;
   ctxBorn = performance.now(); everRan = false; lastCT = -1; lastAdv = 0;
+  hallBus = null;
+}
+/* Hall: ein gemeinsamer Hallraum (Faltungshall mit künstlicher Raumantwort) für alle Töne */
+let hallBus = null;
+function getHallBus() {
+  if (hallBus) return hallBus;
+  const sr = ctx.sampleRate, sec = 2.8, n = Math.floor(sr * sec);
+  const ir = ctx.createBuffer(2, n, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.5);
+  }
+  const input = ctx.createGain(), conv = ctx.createConvolver(), out = ctx.createGain();
+  conv.buffer = ir;
+  input.connect(conv); conv.connect(out); out.connect(master);
+  hallBus = { input, out };
+  return hallBus;
+}
+function cutHall() { // „Alle stoppen“: auch den Nachhall sofort beenden
+  if (!hallBus) return;
+  const b = hallBus; hallBus = null;
+  try { b.out.gain.setTargetAtTime(0, ctx.currentTime, 0.01); } catch (e) { /* egal */ }
+  setTimeout(() => { try { b.out.disconnect(); b.input.disconnect(); } catch (e) { /* egal */ } }, 200);
 }
 function sampleCtx() { // merkt sich, wann die Audio-Uhr zuletzt weitergelaufen ist
   if (!ctx) return;
@@ -431,6 +456,40 @@ class Voice {
     this.env = ctx.createGain(); this.env.gain.value = 0;
     this.vol = ctx.createGain(); this.vol.gain.value = volGain(tile.volume);
     this.env.connect(this.vol); this.vol.connect(master);
+    this.tail = 0; this.fx = [];
+    const echo = clamp(+tile.echo || 0, 0, 1), hall = clamp(+tile.hall || 0, 0, 1);
+    if (echo > 0) { // Echo: Verzögerung mit Rückkopplung
+      const d = ctx.createDelay(2.5), fb = ctx.createGain(), w = ctx.createGain();
+      d.delayTime.value = clamp(+tile.echoTime || 0.35, 0.05, 2);
+      fb.gain.value = 0.2 + 0.45 * echo;
+      w.gain.value = 0.85 * echo;
+      this.vol.connect(d); d.connect(fb); fb.connect(d); d.connect(w); w.connect(master);
+      this.fx.push(d, fb, w); this.echoNodes = { d, fb, w };
+      this.tail = Math.max(this.tail, d.delayTime.value * 14);
+    }
+    if (hall > 0) { // Hall: Anteil in den gemeinsamen Hallraum schicken
+      const sendG = ctx.createGain();
+      sendG.gain.value = 1.6 * hall;
+      this.vol.connect(sendG); sendG.connect(getHallBus().input);
+      this.fx.push(sendG); this.hallSend = sendG;
+      this.tail = Math.max(this.tail, 3);
+    }
+  }
+  setFx(tile) { // im Kasten-Dialog beim Vorhören live nachregeln
+    const now = ctx.currentTime;
+    if (this.echoNodes) {
+      const e = clamp(+tile.echo || 0, 0, 1);
+      this.echoNodes.w.gain.setTargetAtTime(0.85 * e, now, 0.03);
+      this.echoNodes.fb.gain.setTargetAtTime(e > 0 ? 0.2 + 0.45 * e : 0, now, 0.03);
+      this.echoNodes.d.delayTime.setTargetAtTime(clamp(+tile.echoTime || 0.35, 0.05, 2), now, 0.05);
+    }
+    if (this.hallSend) this.hallSend.gain.setTargetAtTime(1.6 * clamp(+tile.hall || 0, 0, 1), now, 0.03);
+  }
+  silenceFx() {
+    const now = ctx.currentTime;
+    for (const g of [this.echoNodes && this.echoNodes.w, this.echoNodes && this.echoNodes.fb, this.hallSend]) {
+      if (g) { try { g.gain.setTargetAtTime(0, now, 0.01); } catch (e) { /* egal */ } }
+    }
   }
   play(pos, fadeIn) {
     const now = ctx.currentTime + 0.01;
@@ -506,11 +565,18 @@ class Voice {
     this.state = 'done';
     const s = this.src; this.src = null;
     if (s) { try { s.stop(); } catch (e) { /* egal */ } }
-    setTimeout(() => { try { this.vol.disconnect(); } catch (e) { /* egal */ } }, 250);
+    // Echo/Hall dürfen noch ausklingen, danach aufräumen
+    if (this.fx.length) ringing.add(this);
+    setTimeout(() => {
+      ringing.delete(this);
+      try { this.vol.disconnect(); } catch (e) { /* egal */ }
+      for (const n of this.fx) { try { n.disconnect(); } catch (e) { /* egal */ } }
+    }, 250 + this.tail * 1000);
     if (voices.get(this.key) === this) voices.delete(this.key);
     changed();
   }
 }
+const ringing = new Set(); // fertige Töne, deren Echo/Hall noch ausklingt
 const liveVoices = () => [...voices.values()].filter((v) => v.key !== 'preview' && v.key !== 'libprev');
 
 async function startTile(tile) {
@@ -568,7 +634,9 @@ function pauseAll() {
 function stopAll() {
   startGen++;
   held.clear();
-  liveVoices().forEach((v) => v.stop());
+  liveVoices().forEach((v) => { v.silenceFx(); v.stop(); });
+  ringing.forEach((v) => v.silenceFx());
+  cutHall();
   changed();
 }
 /* ---------- Ein-Knopf-Modus: WEITER spielt die Kästen des Ordners der Reihe nach ---------- */
@@ -846,6 +914,9 @@ function renderGrid() {
   if (editMode) {
     grid.appendChild(h('button', { class: 'tile add-tile', onclick: () => openTileDialog(f, null) },
       h('span', { class: 'plus' }, '+'), h('span', null, 'Kasten hinzufügen')));
+    grid.appendChild(h('button', { class: 'tile add-tile', onclick: () => openSpliceDialog({ onDone: (m, name) => {
+      const t = newTile(f); t.audioId = m.id; t.name = name; f.tiles.push(t); saveNow(); renderGrid();
+    } }) }, h('span', { class: 'plus', html: ICONS.cut }), h('span', null, 'Zusammenschneiden'), h('small', { class: 'addsub' }, 'Töne + Stille hintereinander')));
   }
   const lost = [];
   for (const fo of state.folders) for (const t of fo.tiles) if (t.audioId && !audioMeta.has(t.audioId)) lost.push({ fo, t });
@@ -910,7 +981,9 @@ function tileEl(t) {
     cueNo ? h('span', { class: 'badge num' }, String(cueNo)) : null,
     t.loop ? h('span', { class: 'badge', html: ICONS.loop }) : null,
     t.solo ? h('span', { class: 'badge' }, 'S') : null,
-    t.hold ? h('span', { class: 'badge' }, 'Halten') : null);
+    t.hold ? h('span', { class: 'badge' }, 'Halten') : null,
+    t.echo > 0 ? h('span', { class: 'badge' }, 'Echo') : null,
+    t.hall > 0 ? h('span', { class: 'badge' }, 'Hall') : null);
   const stIc = h('div', { class: 'stateic' });
   el.append(prog, stIc, h('div', { class: 'thead' }, t.name || 'Ohne Namen'), badges,
     h('div', { class: 'wwrap' }, meta ? cv : t.audioId ? h('div', { class: 'nofile lost' }, 'Ton fehlt', h('small', null, missingAudio.get(t.audioId) || '')) : h('div', { class: 'nofile' }, 'kein Ton')),
@@ -1112,7 +1185,7 @@ function beginDrag(px, py, t, el) {
         const next = order.map((i) => byId.get(i)).filter(Boolean);
         if (next.length === f.tiles.length) f.tiles = next;
       }
-      save();
+      saveNow();
       render();
     },
   };
@@ -1383,7 +1456,7 @@ async function importFilesToFolder(files) {
     } catch (e) { toast(e.message, 4500); }
   }
   b.done();
-  save();
+  saveNow();
   renderGrid();
   if (ok) toast(ok + (ok === 1 ? ' Kasten' : ' Kästen') + ' angelegt');
 }
@@ -1424,6 +1497,188 @@ function chooseImported(onPick) {
       listPreviewBtn(a), h('div', { class: 'libname' }, baseName(a.name), h('small', null, fmt(a.duration) + ' · ' + a.name))));
   }
   m = modal({ title: 'Importierten Ton wählen', body: list, done: null, onCancel: () => stopKey('libprev'), small: true });
+}
+
+/* ---------- Zusammenschneiden: Töne und Stille hintereinanderlegen → neuer Ton ---------- */
+function encodeWav(chans, sr) {
+  const nc = chans.length, n = chans[0].length, bytes = n * nc * 2;
+  const ab = new ArrayBuffer(44 + bytes), dv = new DataView(ab);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); dv.setUint32(4, 36 + bytes, true); str(8, 'WAVE'); str(12, 'fmt ');
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, nc, true); dv.setUint32(24, sr, true);
+  dv.setUint32(28, sr * nc * 2, true); dv.setUint16(32, nc * 2, true); dv.setUint16(34, 16, true);
+  str(36, 'data'); dv.setUint32(40, bytes, true);
+  const out = new Int16Array(ab, 44, n * nc);
+  for (let i = 0, k = 0; i < n; i++) for (let c = 0; c < nc; c++, k++) {
+    const v = chans[c][i];
+    out[k] = v <= -1 ? -32768 : v >= 1 ? 32767 : Math.round(v * 32767);
+  }
+  return ab;
+}
+const partLen = (p) => (p.type === 'silence' ? +p.dur || 0 : Math.max(0, (p.end || 0) - (p.start || 0)));
+async function renderParts(parts) {
+  const c = getCtx(), sr = c.sampleRate;
+  const bufs = [];
+  let nc = 1;
+  for (const p of parts) {
+    if (p.type !== 'audio') { bufs.push(null); continue; }
+    const b = await getBuffer(p.audioId);
+    bufs.push(b);
+    nc = Math.max(nc, Math.min(2, b.numberOfChannels));
+  }
+  const lens = parts.map((p, i) => Math.round((p.type === 'silence' ? +p.dur || 0
+    : Math.max(0, Math.min(p.end, bufs[i].duration) - p.start)) * sr));
+  const total = lens.reduce((a, b) => a + b, 0);
+  if (total < 1) throw new Error('Der Zusammenschnitt ist leer.');
+  if (total / sr > 20 * 60) throw new Error('Höchstens 20 Minuten Gesamtlänge.');
+  const out = c.createBuffer(nc, total, sr);
+  const chans = [];
+  for (let ch = 0; ch < nc; ch++) chans.push(out.getChannelData(ch));
+  const fadeN = Math.round(0.006 * sr); // ganz kurzes Ein-/Ausblenden an den Nahtstellen gegen Knacksen
+  let pos = 0;
+  parts.forEach((p, i) => {
+    const n = lens[i], b = bufs[i];
+    if (b) {
+      const off = Math.round(p.start * b.sampleRate);
+      for (let ch = 0; ch < nc; ch++) {
+        const src = b.getChannelData(Math.min(ch, b.numberOfChannels - 1)), dst = chans[ch];
+        for (let j = 0; j < n; j++) {
+          let v = src[off + j] || 0;
+          if (j < fadeN) v *= j / fadeN; else if (j >= n - fadeN) v *= (n - j) / fadeN;
+          dst[pos + j] = v;
+        }
+      }
+    }
+    pos += n;
+  });
+  return { buf: out, chans, sr };
+}
+async function saveRendered(r, name, recipe) {
+  const ab = encodeWav(r.chans, r.sr);
+  const id = uid(), size = ab.byteLength;
+  await idbPut('data', ab, id);
+  const p = computePeaks(r.buf, 600);
+  const rec = { id, name, type: 'audio/wav', size, duration: r.buf.duration, peaks: p.data, peakMax: p.max, added: Date.now(), recipe };
+  await idbPut('audio', rec);
+  const check = await idbGet('data', id).catch(() => null);
+  if (!check || check.byteLength !== size) throw new Error('Der Zusammenschnitt konnte nicht sicher gespeichert werden.');
+  audioMeta.set(id, metaOf(rec));
+  putBuf(id, r.buf);
+  return audioMeta.get(id);
+}
+function chooseTile(onPick) {
+  const list = h('div', { class: 'lib' });
+  let m, any = false;
+  for (const f of state.folders) {
+    const ts = f.tiles.filter((t) => audioMeta.has(t.audioId));
+    if (!ts.length) continue;
+    any = true;
+    list.append(h('div', { class: 'flabel', style: 'margin-top:10px' }, f.name));
+    for (const t of ts) {
+      const meta = audioMeta.get(t.audioId), r = region(t, meta.duration);
+      list.append(h('div', { class: 'librow pick', onclick: () => { stopKey('libprev'); m.close(); onPick(t); } },
+        listPreviewBtn(meta), h('div', { class: 'libname' }, t.name || 'Ohne Namen', h('small', null, fmt(r.end - r.start) + (r.start > 0 || r.end < meta.duration ? ' · mit Schnitt aus dem Kasten' : '')))));
+    }
+  }
+  if (!any) list.append(h('p', { class: 'hint' }, 'Es gibt noch keine Kästen mit Ton.'));
+  m = modal({ title: 'Kasten wählen', body: list, done: null, onCancel: () => stopKey('libprev'), small: true });
+}
+/* opts: { parts, name, onDone(meta) } */
+function openSpliceDialog(opts = {}) {
+  let parts = (opts.parts || []).map((p) => Object.assign({}, p));
+  const nameIn = h('input', { class: 'inp', type: 'text', placeholder: 'Name des neuen Tons' });
+  nameIn.value = opts.name || '';
+  const list = h('div', { class: 'splist' });
+  const totalL = h('div', { class: 'sptotal' });
+  const playB = h('button', { class: 'btn', onclick: () => preview() }, '▶ Anhören');
+  const fill = () => {
+    list.textContent = '';
+    if (!parts.length) list.append(h('p', { class: 'hint' }, 'Noch leer. Füge unten Töne und Stille hinzu – sie werden in dieser Reihenfolge hintereinander gelegt.'));
+    parts.forEach((p, i) => {
+      const missing = p.type === 'audio' && !audioMeta.has(p.audioId);
+      const move = (d) => { const j = i + d; if (j < 0 || j >= parts.length) return; [parts[i], parts[j]] = [parts[j], parts[i]]; stopKey('preview'); fill(); };
+      let mid;
+      if (p.type === 'silence') {
+        const inp = h('input', { type: 'number', class: 'spnum', min: '0.1', max: '600', step: '0.5', inputmode: 'decimal' });
+        inp.value = String(p.dur);
+        inp.addEventListener('change', () => { p.dur = clamp(parseFloat(String(inp.value).replace(',', '.')) || 0.1, 0.1, 600); inp.value = String(p.dur); updTotal(); });
+        const step = (d) => { p.dur = Math.round(clamp((+p.dur || 0) + d, 0.5, 600) * 2) / 2; inp.value = String(p.dur); updTotal(); };
+        mid = h('div', { class: 'spname' }, h('b', null, 'Stille'),
+          h('div', { class: 'spsil' }, h('button', { class: 'mini', onclick: () => step(-0.5) }, '−'), inp, h('span', null, 'Sek.'), h('button', { class: 'mini', onclick: () => step(0.5) }, '+')));
+      } else {
+        mid = h('div', { class: 'spname' }, h('b', null, p.label || (audioMeta.get(p.audioId) || {}).name || 'Ton'),
+          h('small', null, missing ? 'Ton fehlt – bitte entfernen' : fmt(partLen(p)) + (p.cut ? ' · mit Schnitt' : '')));
+      }
+      list.append(h('div', { class: 'sprow' + (p.type === 'silence' ? ' sil' : '') + (missing ? ' miss' : '') },
+        h('span', { class: 'spno' }, String(i + 1)), mid,
+        h('div', { class: 'spbtns' },
+          h('button', { class: 'mini', title: 'nach oben', disabled: i === 0, onclick: () => move(-1) }, '▲'),
+          h('button', { class: 'mini', title: 'nach unten', disabled: i === parts.length - 1, onclick: () => move(1) }, '▼'),
+          h('button', { class: 'mini del', title: 'entfernen', onclick: () => { parts.splice(i, 1); stopKey('preview'); fill(); } }, '×'))));
+    });
+    updTotal();
+  };
+  const updTotal = () => { totalL.textContent = 'Gesamtlänge: ' + fmt(parts.reduce((a, p) => a + partLen(p), 0)) + ' · ' + parts.length + (parts.length === 1 ? ' Teil' : ' Teile'); };
+  const addAudio = (id, label, start, end, cut) => {
+    const m = audioMeta.get(id);
+    parts.push({ type: 'audio', audioId: id, label: label || baseName(m.name), start: start || 0, end: end != null ? end : m.duration, cut: !!cut });
+    if (!nameIn.value.trim()) nameIn.value = 'Zusammenschnitt ' + (label || baseName(m.name));
+    fill();
+  };
+  const addFile = async () => {
+    const files = await pickFiles(AUDIO_ACCEPT, true);
+    if (!files.length) return;
+    const b = busy('Ton wird importiert …');
+    try { for (const f of files) { const m = await importFile(f, (x) => b.set('Ton wird importiert … ' + Math.round(x * 100) + ' %')); addAudio(m.id); } }
+    catch (e) { toast(e.message, 4500); }
+    finally { b.done(); }
+  };
+  async function preview() {
+    if (voices.get('preview')) { stopKey('preview'); return; }
+    if (!parts.length) return;
+    ensureCtx();
+    const b = busy('Wird zusammengesetzt …');
+    try {
+      const r = await renderParts(parts.filter((p) => p.type === 'silence' || audioMeta.has(p.audioId)));
+      const v = new Voice('preview', { volume: 1, fadeIn: 0, fadeOut: 0, start: 0, end: null }, r.buf);
+      voices.set('preview', v); v.play(0, 0); watchVoice(v); changed();
+    } catch (e) { toast(e.message, 4000); }
+    finally { b.done(); }
+  }
+  const hook = () => { playB.textContent = voices.get('preview') ? '■ Stopp' : '▶ Anhören'; };
+  uiHooks.add(hook);
+  const cleanup = () => { stopKey('preview'); stopKey('libprev'); uiHooks.delete(hook); };
+  const body = h('div', null,
+    h('div', { class: 'field' }, h('div', { class: 'flabel' }, 'Name'), nameIn),
+    h('div', { class: 'flabel' }, 'Reihenfolge (von oben nach unten)'),
+    list, totalL,
+    h('div', { class: 'btnrow', style: 'margin-top:12px' },
+      h('button', { class: 'btn', onclick: () => chooseTile((t) => { const m = audioMeta.get(t.audioId), r = region(t, m.duration); addAudio(t.audioId, t.name, r.start, r.end, r.start > 0 || r.end < m.duration); }) }, '+ Kasten'),
+      h('button', { class: 'btn', onclick: () => chooseImported((id) => addAudio(id)) }, '+ Importierter Ton'),
+      h('button', { class: 'btn', onclick: addFile }, '+ Aus Dateien'),
+      h('button', { class: 'btn', onclick: () => { parts.push({ type: 'silence', dur: 5 }); fill(); } }, '+ Stille (5 s)')),
+    h('div', { class: 'btnrow' }, playB),
+    h('p', { class: 'hint' }, 'Bei „+ Kasten“ wird der Schnitt (Start/Ende) des Kastens übernommen. Die Länge der Stille kannst du mit − / + oder durch Eintippen ändern. Der fertige Ton kann danach wie jeder andere Kasten geschnitten und ein-/ausgeblendet werden.'));
+  fill();
+  modal({
+    title: 'Zusammenschneiden', body, done: 'Erstellen',
+    onCancel: cleanup,
+    onDone: async () => {
+      const use = parts.filter((p) => p.type === 'silence' || audioMeta.has(p.audioId));
+      if (!use.some((p) => p.type === 'audio')) { toast('Bitte mindestens einen Ton hinzufügen.'); return false; }
+      stopKey('preview');
+      const b = busy('Neuer Ton wird erstellt …');
+      try {
+        const r = await renderParts(use);
+        const name = nameIn.value.trim() || 'Zusammenschnitt';
+        const recipe = use.map((p) => (p.type === 'silence' ? { type: 'silence', dur: p.dur } : { type: 'audio', audioId: p.audioId, label: p.label, start: p.start, end: p.end, cut: p.cut }));
+        const m = await saveRendered(r, name, recipe);
+        b.done(); cleanup();
+        if (opts.onDone) opts.onDone(m, name);
+        toast('„' + name + '“ erstellt (' + fmt(m.duration) + ')');
+      } catch (e) { b.done(); toast('Erstellen fehlgeschlagen: ' + e.message, 5000); return false; }
+    },
+  });
 }
 
 /* ---------- Eigenschaften eines Kastens ---------- */
@@ -1488,6 +1743,7 @@ function openTileDialog(folder, tile) {
 
   const edWrap = h('div', { class: 'editor' });
   let volRow = null;
+  const liveFx = () => { const p = voices.get('preview'); if (p) p.setFx(t); };
 
   body.append(
     nameIn,
@@ -1495,7 +1751,14 @@ function openTileDialog(folder, tile) {
     h('div', { class: 'btnrow' },
       h('button', { class: 'btn', onclick: () => doImport(AUDIO_ACCEPT) }, 'Aus Dateien'),
       h('button', { class: 'btn', onclick: () => doImport(PHOTO_ACCEPT) }, 'Aus Fotos / Videos'),
-      h('button', { class: 'btn', onclick: () => chooseImported(setAudio) }, 'Schon importiert …')),
+      h('button', { class: 'btn', onclick: () => chooseImported(setAudio) }, 'Schon importiert …'),
+      h('button', { class: 'btn', onclick: () => {
+        const m = audioMeta.get(t.audioId);
+        let parts = [];
+        if (m && m.recipe) parts = m.recipe;
+        else if (m) { const r = region(t, m.duration); parts = [{ type: 'audio', audioId: m.id, label: t.name || baseName(m.name), start: r.start, end: r.end, cut: r.start > 0 || r.end < m.duration }]; }
+        openSpliceDialog({ parts, name: m && m.recipe ? t.name : (t.name ? t.name + ' (zusammengeschnitten)' : ''), onDone: (nm, name) => { setAudio(nm.id); if (!t.name.trim()) { t.name = name; nameIn.value = name; } } });
+      } }, (audioMeta.get(t.audioId) || {}).recipe ? 'Zusammenschnitt ändern …' : 'Zusammenschneiden …')),
     h('div', { class: 'prow' }, h('span', { class: 'rl' }, 'Farbe'), dots),
     volRow = rangeRow('Lautstärke', { min: 0, max: 100, step: 1, value: Math.round(t.volume * 100), show: (v) => v + ' %',
       onInput: (v) => { t.volume = v / 100; const p = voices.get('preview'); if (p) p.vol.gain.setTargetAtTime(volGain(t.volume), ctx.currentTime, 0.02); } }),
@@ -1505,6 +1768,12 @@ function openTileDialog(folder, tile) {
       switchRow('Endlosschleife', t.loop, (v) => { t.loop = v; }, 'Spielt immer wieder von vorn, bis du stoppst'),
       switchRow('Solo', t.solo, (v) => { t.solo = v; }, 'Blendet beim Start alle anderen Töne aus'),
       switchRow('Nur solange gedrückt', t.hold, (v) => { t.hold = v; }, 'Spielt nur, solange der Finger drauf ist')),
+    h('div', { class: 'fxbox' },
+      h('div', { class: 'flabel' }, 'Effekte'),
+      rangeRow('Echo', { min: 0, max: 100, step: 1, value: Math.round((t.echo || 0) * 100), show: (v) => (v ? v + ' %' : 'aus'), onInput: (v) => { t.echo = v / 100; liveFx(); } }),
+      rangeRow('Echo-Abstand', { min: 0.1, max: 1.5, step: 0.05, value: t.echoTime || 0.35, show: secs, onInput: (v) => { t.echoTime = v; liveFx(); } }),
+      rangeRow('Hall', { min: 0, max: 100, step: 1, value: Math.round((t.hall || 0) * 100), show: (v) => (v ? v + ' %' : 'aus'), onInput: (v) => { t.hall = v / 100; liveFx(); } }),
+      h('p', { class: 'hint', style: 'margin:2px 0 0' }, 'Echo = der Ton wiederholt sich leiser (Abstand einstellbar). Hall = klingt wie in einer großen Halle/Kirche. Unten mit ▶ reinhören – beim ersten Einschalten eines Effekts den Ton neu starten.')),
     edWrap,
     h('div', { class: 'extra' },
       h('span', null, 'Ordner:'), folderSel, h('span', { class: 'grow' }),
@@ -1711,7 +1980,7 @@ function openTileDialog(folder, tile) {
     copy.id = uid(); copy.name = orig.name + ' Kopie';
     const f = folderOfTile(orig.id);
     f.tiles.splice(f.tiles.indexOf(orig) + 1, 0, copy);
-    cleanup(); m.close(); save(); render();
+    cleanup(); m.close(); saveNow(); render();
     toast('Kopie angelegt');
   }
   async function remove() {
@@ -1719,7 +1988,7 @@ function openTileDialog(folder, tile) {
     stopKey(tile.id);
     const f = folderOfTile(tile.id);
     if (f) f.tiles.splice(f.tiles.indexOf(tile), 1);
-    cleanup(); m.close(); save(); render();
+    cleanup(); m.close(); saveNow(); render();
   }
 
   const m = modal({
@@ -1728,7 +1997,7 @@ function openTileDialog(folder, tile) {
     onCancel: cleanup,
     onDone: () => {
       if (isNew && !t.audioId && !t.name.trim()) { cleanup(); return; }
-      cleanup(); commit(); save(); render();
+      cleanup(); commit(); saveNow(); render();
     },
   });
   loadEditor();
@@ -1739,7 +2008,7 @@ function addFolder() {
   const f = newFolder('Ordner ' + (state.folders.length + 1));
   state.folders.push(f);
   state.activeFolder = f.id;
-  save();
+  saveNow();
   render();
   openFolderDialog(f, true);
 }
@@ -1752,7 +2021,7 @@ function openFolderDialog(f, isNew) {
     if (j < 0 || j >= state.folders.length) return;
     state.folders.splice(i, 1);
     state.folders.splice(j, 0, f);
-    save();
+    saveNow();
     renderTop();
   };
   const body = h('div', null,
@@ -1771,11 +2040,11 @@ function openFolderDialog(f, isNew) {
         state.folders.splice(state.folders.indexOf(f), 1);
         if (!state.folders.length) state.folders.push(newFolder('Vorstellung'));
         state.activeFolder = state.folders[0].id;
-        m.close(); save(); render();
+        m.close(); saveNow(); render();
       } }, 'Ordner löschen')));
   const m = modal({
     title: isNew ? 'Neuer Ordner' : 'Ordner bearbeiten', body, small: true, cancel: null,
-    onDone: () => { f.name = nameIn.value.trim() || f.name; f.size = size; save(); render(); },
+    onDone: () => { f.name = nameIn.value.trim() || f.name; f.size = size; saveNow(); render(); },
   });
   if (isNew) setTimeout(() => { nameIn.focus(); nameIn.select(); }, 50);
 }
@@ -1859,7 +2128,7 @@ async function deleteAudio(id) {
   missingAudio.delete(id);
   audioMeta.delete(id); bufCache.delete(id); hiPeakCache.delete(id);
   for (const f of state.folders) for (const t of f.tiles) if (t.audioId === id) { t.audioId = null; t.start = 0; t.end = null; }
-  save();
+  saveNow();
 }
 
 /* ---------- Sicherung ---------- */
@@ -1895,7 +2164,7 @@ async function exportBackup(folderIds) {
       if (!ab) continue;
       const blob = new Blob([ab], { type: r.type || 'application/octet-stream' });
       header.audio.push({ id: r.id, name: r.name, type: r.type, duration: r.duration, peakMax: r.peakMax, added: r.added,
-        peaks: Array.from(r.peaks || [], (x) => Math.round(x * 1000) / 1000), offset, size: blob.size });
+        peaks: Array.from(r.peaks || [], (x) => Math.round(x * 1000) / 1000), offset, size: blob.size, recipe: r.recipe || null });
       offset += blob.size;
       parts.push(blob);
     }
@@ -1955,7 +2224,7 @@ async function importPackageFile(file) {
       b.set('Töne werden übernommen … ' + (++i) + ' von ' + header.audio.length);
       const ab = await file.slice(base + a.offset, base + a.offset + a.size).arrayBuffer();
       const rec = { id: a.id, name: a.name, type: a.type, size: a.size, duration: a.duration, peakMax: a.peakMax || 1,
-        peaks: Float32Array.from(a.peaks || []), added: a.added };
+        peaks: Float32Array.from(a.peaks || []), added: a.added, recipe: a.recipe || null };
       await idbPut('data', ab, rec.id);
       await idbPut('audio', rec);
       audioMeta.set(rec.id, metaOf(rec));
@@ -2042,6 +2311,8 @@ function infoContent() {
         h('li', null, 'Oben auf ', h('b', null, 'BEARBEITEN'), ' umschalten.'),
         h('li', null, h('b', null, '+ Kasten'), ' = neuer Kasten · ', h('b', null, 'Mehrere Töne'), ' = für jede gewählte Datei ein Kasten. Am Laptop: Dateien einfach mit der Maus ins Fenster ziehen.'),
         h('li', null, 'Neue Töne starten immer mit ', h('b', null, '50 % Lautstärke'), ' (im Kasten änderbar).'),
+        h('li', null, h('b', null, 'Echo & Hall'), ': im Kasten unter „Effekte“ einstellen (Echo-Stärke, Echo-Abstand, Hall-Stärke). „Alle stoppen“ beendet auch den Nachhall sofort.'),
+        h('li', null, h('b', null, 'Zusammenschneiden'), ': im Bearbeiten-Modus das Feld „Zusammenschneiden“ (am Ende der Kästen) oder im Kasten „Zusammenschneiden …“. Kästen, Töne und Stille (z. B. 5 s) hinzufügen, mit ▲▼ sortieren, anhören, „Erstellen“ = neuer Ton. Später über „Zusammenschnitt ändern …“ anpassbar.'),
         h('li', null, h('b', null, 'Kasten antippen'), ' = Name, Ton (aus Dateien oder Fotos/Videos), Farbe, Lautstärke, Ein-/Ausblenden (bis 10 s), Endlosschleife, Solo, Nur solange gedrückt.'),
         h('li', null, h('b', null, 'Schneiden'), ': grüne Linie = Start, rote Linie = Ende verschieben. „Näher ran“ zum genauen Schneiden, ◀ ▶ für Feinschritte, ▶ zum Reinhören.'),
         h('li', null, h('b', null, 'Verschieben'), ': iPad – Kasten kurz gedrückt halten und ziehen. Laptop – mit gedrückter Maustaste ziehen. Auf einen Ordner-Reiter ziehen = in diesen Ordner.'),

@@ -37,6 +37,8 @@ In Google Chrome oder Microsoft Edge öffnen und über „App installieren“ in
 - Neue Töne starten immer mit **genau 50 % Lautstärke**; beim Öffnen eines Pakets werden alle Kästen daraus auf 50 % gestellt.
 - Am Laptop: Tondateien oder Pakete einfach mit der Maus ins Fenster ziehen.
 - **iPad: Gesamt-Lautstärke** – senkrechter Regler am rechten Rand regelt alle Töne gleichzeitig (Prozentzahl antippen = 100 %).
+- **Zusammenschneiden** (Bearbeiten-Modus, Feld am Ende der Kästen): Kästen, Töne und Stille hintereinanderlegen → neuer Ton; später über „Zusammenschnitt ändern …“ anpassbar.
+- **Echo & Hall** pro Kasten unter „Effekte“; „Alle stoppen“ beendet auch das Nachklingen.
 - **Info-Knopf** oben (oder Taste I): verschiebbares Fenster mit allen Bedienhinweisen.
 - Ordner anlegen (**+ Ordner**), aktiven Reiter antippen = umbenennen, Kastengröße (klein/mittel/groß), Reihenfolge, löschen.
 - **+ Kasten** oder **Mehrere Töne** (legt für jede Datei einen Kasten an).
