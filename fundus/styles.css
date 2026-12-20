@@ -367,3 +367,45 @@ legend small { font-weight: 400; color: var(--soft); }
   .reqcard { box-shadow: none; border: 1px solid #ccc; break-inside: avoid; }
   .reqcard.done { display: none; }
 }
+
+/* ---------- Bestellungen & Vergeben ---------- */
+.ostrip { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 22px; }
+.ostrip a {
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center;
+  background: #fff; border-radius: 20px; padding: 14px 16px; text-decoration: none; box-shadow: var(--shadow);
+}
+.ostrip span { grid-row: span 2; font-size: 30px; }
+.ostrip b { font: 800 26px/1 var(--display); }
+.ostrip small { color: var(--soft); font-size: 13px; }
+.ostrip a.hot { background: var(--accent); color: #fff; }
+.ostrip a.hot small { color: rgba(255, 255, 255, .85); }
+.otabs { display: flex; gap: 8px; margin: 6px 0 16px; overflow-x: auto; }
+.otabs a {
+  flex-shrink: 0; padding: 10px 16px; border-radius: 999px; background: #fff; text-decoration: none; font-weight: 700;
+  box-shadow: var(--shadow);
+}
+.otabs a.on { background: var(--ink); color: #fff; }
+.otabs b { background: var(--accent); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: 12px; margin-left: 4px; }
+.otabs b.grey { background: var(--soft); }
+.seg { display: flex; background: var(--fill); border-radius: 14px; padding: 4px; gap: 4px; margin-bottom: 6px; }
+.seg button {
+  flex: 1; border: 0; background: transparent; padding: 10px 6px; border-radius: 10px; font-weight: 600; font-size: 14px; cursor: pointer;
+}
+.seg button.on { background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .1); }
+.seg b { color: var(--soft); font-weight: 600; margin-left: 2px; }
+.reqcard.st-out { border-left: 6px solid #b3202f; }
+.reqcard.st-done { opacity: .7; }
+.reqcard .warn, .lentgroup .warn { color: #b3202f; }
+.cartlist li.returned { opacity: .55; }
+.cartlist .btn.small { flex-shrink: 0; }
+.quickback { background: #fff; border-radius: 20px; padding: 14px 16px; box-shadow: var(--shadow); margin-bottom: 18px; display: grid; gap: 8px; }
+.quickback label { font-weight: 700; }
+.quickback div { display: flex; gap: 8px; }
+.quickback input { flex: 1; min-width: 0; height: 46px; border: 0; border-radius: 12px; background: var(--fill); padding: 0 14px; font-size: 18px; }
+.quickback small { font-size: 13px; }
+.lentgroup { margin-bottom: 22px; }
+.lg-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.lg-head h2 { margin: 0; font: 700 20px/1.2 var(--display); }
+.lg-head small { color: var(--soft); font: 600 14px var(--body); margin-left: 6px; }
+.lg-head .btn, .seg button { white-space: nowrap; }
+@media (max-width: 480px) { .seg button { font-size: 13px; padding: 10px 2px; } }

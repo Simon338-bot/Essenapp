@@ -346,6 +346,7 @@
     else if (kind === 'kategorien' && edit.key) showCatManager();
     else if (kind === 'warenkorb') showCart();
     else if (kind === 'anfragen' && edit.key) showRequests();
+    else if (kind === 'vergeben' && edit.key) showLent();
     else showHome();
     const y = scrollMemo[currentHash];
     window.scrollTo(0, y || 0);
@@ -403,7 +404,8 @@
     });
     $app.querySelector('[data-act="login"]')?.addEventListener('click', showLogin);
     $app.querySelector('[data-act="editmenu"]')?.addEventListener('click', () => sheet('Bearbeitungsmodus', [
-      [`🛒 Anfragen${reqCount ? ` (${reqCount} offen)` : ''}`, () => go('#/anfragen')],
+      [`🛒 Bestellungen${reqCount ? ` (${reqCount} neu)` : ''}`, () => go('#/anfragen')],
+      [`📤 Vergebene Teile (${lentIds().length})`, () => go('#/vergeben')],
       ['🗂️ Kategorien ordnen', () => go('#/kategorien')],
       ['🚪 Bearbeiten beenden', () => {
         if (queue.n) return toast('Bitte warten, es wird noch gespeichert …');
@@ -479,6 +481,10 @@
         <p>Kostüme, Perücken, Hüte, Schuhe und Accessoires – einfach durchklicken.</p>
         ${total ? `<span class="count">${total} ${total === 1 ? 'Teil' : 'Teile'} im Fundus</span>` : ''}
       </section>
+      ${edit.key ? `<div class="ostrip">
+        <a href="#/anfragen" class="${reqCount ? 'hot' : ''}"><span>🛒</span><b>${reqCount}</b><small>neue Bestellung${reqCount === 1 ? '' : 'en'}</small></a>
+        <a href="#/vergeben"><span>📤</span><b>${lentIds().length}</b><small>Teile vergeben</small></a>
+      </div>` : ''}
       ${top.length || edit.key ? `<div class="cgrid">${top.map(catTile).join('')}${edit.key ? addCatTile('') : ''}</div>`
         : `<p class="empty">${S.loaded || S.error ? 'Hier ist noch nichts eingetragen.' : 'Lädt …'}</p>`}
     `);
@@ -1126,90 +1132,204 @@
     });
   }
 
+  // ---------- Bestellungen: Übersicht für das Fundus-Team ----------
+  // Anfrage-Status: neu (ohne s/d) → ausgegeben (s:'a') → erledigt (d:true)
   let reqCount = 0;
-  async function refreshRequestCount() {
-    if (!edit.key) return;
-    try {
-      const all = (await store.loadRequests()) || {};
-      reqCount = Object.values(all).filter((r) => r && !r.d).length;
-    } catch { reqCount = 0; }
+  let reqList = null; // entschlüsselte Anfragen [{ rid, rec, data }]
+  const reqState = (r) => (r.d ? 'done' : r.s === 'a' ? 'out' : 'new');
+  const lentIds = () => Object.keys(S.items).filter((id) => isOut(S.items[id]));
+  function updateReqBadge() {
     const b = document.querySelector('.editpill .reqn');
     if (b) { b.hidden = !reqCount; b.textContent = reqCount; }
   }
-  async function showRequests() {
-    document.title = 'Anfragen · Fundus';
-    frame(`
-      <nav class="crumbs"><a href="#/">Fundus</a><span>›</span>Anfragen</nav>
-      <div class="titlerow"><h1 class="page-title">🛒 Anfragen</h1><button type="button" class="btn small noprint" data-pdfall hidden>📄 Alle offenen als PDF</button></div>
-      <div id="reqs"><p class="muted">Lädt …</p></div>`);
-    const box = document.getElementById('reqs');
-    if (!edit.priv) { box.innerHTML = '<p class="banner">Zum Lesen der Anfragen bitte einmal <b>Bearbeiten beenden</b> und mit dem Code neu anmelden.</p>'; return; }
-    let all;
-    try { all = (await store.loadRequests()) || {}; } catch (e) {
-      box.innerHTML = `<p class="banner">${e.status === 401 || e.status === 403 ? 'Anfragen sind noch nicht freigeschaltet (Datenbank-Regeln, siehe Einrichtung).' : 'Anfragen konnten nicht geladen werden.'}</p>`; return;
-    }
+  async function loadReqList() {
+    const all = (await store.loadRequests()) || {};
+    reqCount = Object.values(all).filter((r) => r && r.ct && reqState(r) === 'new').length;
+    updateReqBadge();
+    if (!edit.priv) return null;
     const list = [];
     for (const [rid, rec] of Object.entries(all)) {
       if (!rec || !rec.ct) continue;
-      try { list.push({ rid, rec, data: await decryptRequest(rec, edit.priv) }); } catch { list.push({ rid, rec, data: null }); }
+      let data = null;
+      try { data = await decryptRequest(rec, edit.priv); } catch { /* nicht lesbar */ }
+      list.push({ rid, rec, data });
     }
-    list.sort((a, b) => (!!a.rec.d - !!b.rec.d) || (b.rec.t || 0) - (a.rec.t || 0));
+    list.sort((a, b) => (b.rec.t || 0) - (a.rec.t || 0));
+    return list;
+  }
+  async function refreshRequestCount() {
+    if (!edit.key) return;
+    try { reqList = await loadReqList(); } catch { /* egal */ }
+    if ((!location.hash || location.hash === '#/') && !document.querySelector('.modal')) showHome();
+  }
+  const metaLine = (it) => esc([it.f?.nummer && 'Nr. ' + it.f.nummer, it.f?.groesse && 'Gr. ' + it.f.groesse, it.f?.farbe].filter(Boolean).join(' · '));
+  const miniImg = (id, it) => `<a class="cl-img ph ${it.pc ? '' : 'noimg'}" href="#/t/${id}">${it.pc ? `<img data-thumb="${id}" alt="">` : ''}<span class="ph-emoji">${catEmoji(S.cats[it.c])}</span></a>`;
+  const ordTabs = (active) => {
+    const nOut = lentIds().length;
+    return `<nav class="otabs noprint">
+      <a href="#/anfragen" class="${active === 'anfragen' ? 'on' : ''}">🛒 Bestellungen${reqCount ? ` <b>${reqCount}</b>` : ''}</a>
+      <a href="#/vergeben" class="${active === 'vergeben' ? 'on' : ''}">📤 Vergeben${nOut ? ` <b class="grey">${nOut}</b>` : ''}</a>
+    </nav>`;
+  };
+
+  // Ein Teil zurück in den Fundus (oder wieder raus)
+  const backUp = (ids) => { const up = {}; for (const id of ids) if (S.items[id]) { up['items/' + id + '/st'] = null; up['items/' + id + '/vg'] = null; } return up; };
+
+  let reqFilter = 'new';
+  async function showRequests(reload = true) {
+    document.title = 'Bestellungen · Fundus';
+    const paint = () => {
+      if (location.hash !== '#/anfragen') return;
+      const list = reqList || [];
+      const by = { new: [], out: [], done: [] };
+      for (const x of list) by[reqState(x.rec)].push(x);
+      if (!by[reqFilter].length && reqFilter === 'new' && by.out.length) reqFilter = 'out';
+      const box = document.getElementById('reqs');
+      const seg = `<div class="seg noprint">
+        ${[['new', '🆕 Neu'], ['out', '📤 Ausgegeben'], ['done', '✅ Erledigt']].map(([k, l]) => `<button type="button" data-f="${k}" class="${reqFilter === k ? 'on' : ''}">${l} <b>${by[k].length}</b></button>`).join('')}
+      </div>`;
+      const shown = by[reqFilter];
+      const itemRow = (x, st) => {
+        const it = S.items[x.id];
+        if (!it) return `<li class="gone"><div class="cl-text"><strong>${esc(x.n)}</strong><small>${x.nr ? 'Nr. ' + esc(x.nr) + ' · ' : ''}nicht mehr im Verzeichnis</small></div></li>`;
+        const btn = st === 'done' ? stBadge(it)
+          : isOut(it) ? `<button type="button" class="btn small" data-back="${x.id}">↩️ Zurück</button>`
+            : st === 'out' ? '<span class="stbadge in">zurück ✓</span>' : stBadge(it);
+        return `<li class="${st === 'out' && !isOut(it) ? 'returned' : ''}">${miniImg(x.id, it)}
+          <div class="cl-text"><strong>${esc(it.n)}</strong><small>${metaLine(it)}</small><small>📍 ${esc(it.f?.standort || pathText(it.c))}</small></div>
+          ${btn}</li>`;
+      };
+      box.innerHTML = seg + (!edit.priv
+        ? '<p class="banner">Zum Lesen der Bestellungen bitte einmal <b>Bearbeiten beenden</b> und mit dem Code neu anmelden.</p>'
+        : !shown.length ? `<p class="empty">${{ new: 'Keine neuen Bestellungen.', out: 'Gerade ist nichts ausgegeben.', done: 'Noch nichts erledigt.' }[reqFilter]}</p>`
+          : shown.map(({ rid, rec, data }) => {
+            const st = reqState(rec);
+            if (!data) return `<article class="reqcard"><p class="muted">Diese Bestellung kann nicht entschlüsselt werden.</p><div class="editrow noprint"><button type="button" class="btn danger" data-del="${rid}">🗑️ Löschen</button></div></article>`;
+            const its = data.items || [];
+            const stillOut = its.filter((x) => S.items[x.id] && isOut(S.items[x.id])).length;
+            const date = (ts) => (ts ? new Date(ts).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' }) : '');
+            return `
+            <article class="reqcard st-${st}" data-rid="${rid}">
+              <header>
+                <div><h2>${esc(data.prod || 'Ohne Produktion')}</h2>
+                <p><b>${esc(data.name)}</b>${data.kontakt ? ' · ' + esc(data.kontakt) : ''}${data.wann ? ' · gebraucht: ' + esc(data.wann) : ''}</p>
+                <p class="muted">bestellt ${date(rec.t)}${rec.at ? ' · ausgegeben ' + date(rec.at) : ''}${st === 'out' ? ` · <b class="${stillOut ? 'warn' : ''}">${stillOut ? `${stillOut} von ${its.length} noch draußen` : 'alles zurück'}</b>` : ''}</p></div>
+              </header>
+              ${data.notiz ? `<p class="reqnote">${nl2br(data.notiz)}</p>` : ''}
+              <ul class="cartlist">${its.map((x) => itemRow(x, st)).join('')}</ul>
+              <div class="editrow noprint">
+                ${st === 'new' ? `
+                  <button type="button" class="btn" data-pdf1="${rid}">📄 Packliste</button>
+                  <button type="button" class="btn primary" data-give="${rid}">📤 Ausgeben</button>` : ''}
+                ${st === 'out' ? `
+                  <button type="button" class="btn primary" data-allback="${rid}">↩️ ${stillOut ? 'Alles zurück in den Fundus' : 'Abschließen'}</button>
+                  <button type="button" class="btn" data-pdf1="${rid}">📄 Packliste</button>` : ''}
+                ${st === 'done' ? `<button type="button" class="btn" data-reopen="${rid}">↩️ Wieder öffnen</button>` : ''}
+                <button type="button" class="btn danger" data-del="${rid}">🗑️</button>
+              </div>
+            </article>`;
+          }).join(''));
+      observeThumbs(box);
+      updateReqBadge();
+      const t = document.querySelector('.otabs');
+      if (t) t.outerHTML = ordTabs('anfragen');
+    };
     if (location.hash !== '#/anfragen') return;
-    if (!list.length) { box.innerHTML = '<p class="empty">Noch keine Anfragen.</p>'; return; }
-    const itemRow = (x) => {
-      const it = S.items[x.id];
-      if (!it) return `<li class="gone"><div class="cl-text"><strong>${esc(x.n)}</strong><small>${x.nr ? 'Nr. ' + esc(x.nr) + ' · ' : ''}nicht mehr im Fundus-Verzeichnis</small></div></li>`;
-      return `<li>
-        <a class="cl-img ph ${it.pc ? '' : 'noimg'}" href="#/t/${x.id}">${it.pc ? `<img data-thumb="${x.id}" alt="">` : ''}<span class="ph-emoji">${catEmoji(S.cats[it.c])}</span></a>
-        <div class="cl-text"><strong>${esc(it.n)}</strong>
-          <small>${esc([it.f?.nummer && 'Nr. ' + it.f.nummer, it.f?.groesse && 'Gr. ' + it.f.groesse, it.f?.farbe].filter(Boolean).join(' · '))}</small>
-          <small>📍 ${esc(it.f?.standort || pathText(it.c))}</small></div>
-        ${stBadge(it)}
-      </li>`;
-    };
-    box.innerHTML = list.map(({ rid, rec, data }) => `
-      <article class="reqcard ${rec.d ? 'done' : ''}" data-rid="${rid}">
-        ${data ? `
-          <header>
-            <div><h2>${esc(data.prod || 'Ohne Produktion')}</h2>
-            <p><b>${esc(data.name)}</b>${data.kontakt ? ' · ' + esc(data.kontakt) : ''}${data.wann ? ' · gebraucht: ' + esc(data.wann) : ''}</p>
-            <p class="muted">${rec.t ? new Date(rec.t).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : ''}${rec.d ? ' · erledigt' : ''}</p></div>
-          </header>
-          ${data.notiz ? `<p class="reqnote">${nl2br(data.notiz)}</p>` : ''}
-          <ul class="cartlist">${(data.items || []).map(itemRow).join('')}</ul>
-          <div class="editrow noprint">
-            <button type="button" class="btn primary" data-pdf1="${rid}">📄 Packliste (PDF)</button>
-            <button type="button" class="btn" data-out="${rid}">📤 Alle als vergeben markieren</button>
-            <button type="button" class="btn" data-done="${rid}">${rec.d ? '↩️ Wieder öffnen' : '✅ Erledigt'}</button>
-            <button type="button" class="btn danger" data-del="${rid}">🗑️ Löschen</button>
-          </div>` : `<p class="muted">Diese Anfrage kann nicht entschlüsselt werden.</p><div class="editrow noprint"><button type="button" class="btn danger" data-del="${rid}">🗑️ Löschen</button></div>`}
-      </article>`).join('');
-    observeThumbs(box);
-    const pdfAll = $app.querySelector('[data-pdfall]');
-    const open = list.filter((x) => x.data && !x.rec.d);
-    pdfAll.hidden = !open.length;
-    const runPdf = async (btn, entries) => {
-      btn.disabled = true; const old = btn.textContent; btn.textContent = 'Wird erstellt …';
-      try { await makeRequestPdf(entries); } catch (err) { console.error(err); toast('Die Packliste konnte nicht erstellt werden.'); }
-      btn.disabled = false; btn.textContent = old;
-    };
-    pdfAll.onclick = () => runPdf(pdfAll, open);
-    box.addEventListener('click', (e) => {
-      const pb = e.target.closest('[data-pdf1]');
-      if (pb) return runPdf(pb, list.filter((x) => x.rid === pb.dataset.pdf1));
-      const b = e.target.closest('[data-out],[data-done],[data-del]'); if (!b) return;
-      const rid = b.dataset.out || b.dataset.done || b.dataset.del;
-      const entry = list.find((x) => x.rid === rid);
-      if (b.dataset.out) {
-        const up = {};
-        for (const x of entry.data.items || []) if (S.items[x.id]) { up['items/' + x.id + '/st'] = 'v'; up['items/' + x.id + '/vg'] = entry.data.prod || null; }
-        up['!anfragen/' + rid + '/d'] = true;
-        save(up, '📤 Alles als vergeben markiert.', { render: false }).then(showRequests);
-      } else if (b.dataset.done) {
-        save({ ['!anfragen/' + rid + '/d']: entry.rec.d ? null : true }, null, { render: false }).then(() => { refreshRequestCount(); showRequests(); });
-      } else if (confirm('Diese Anfrage löschen?')) {
-        save({ ['!anfragen/' + rid]: null }, 'Gelöscht.', { render: false }).then(() => { refreshRequestCount(); showRequests(); });
+    frame(`
+      <nav class="crumbs"><a href="#/">Fundus</a><span>›</span>Bestellungen</nav>
+      ${ordTabs('anfragen')}
+      <div id="reqs">${reqList ? '' : '<p class="muted">Lädt …</p>'}</div>`);
+    const box = document.getElementById('reqs');
+    if (reqList) paint();
+    box.addEventListener('click', async (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      const find = (rid) => (reqList || []).find((x) => x.rid === rid);
+      const ds = b.dataset;
+      if (ds.f) { reqFilter = ds.f; return paint(); }
+      if (ds.back) { save(backUp([ds.back]), '↩️ Zurück im Fundus.', { render: false }); return paint(); }
+      if (ds.pdf1) {
+        b.disabled = true; const old = b.textContent; b.textContent = 'Wird erstellt …';
+        try { await makeRequestPdf([find(ds.pdf1)]); } catch (err) { console.error(err); toast('Die Packliste konnte nicht erstellt werden.'); }
+        b.disabled = false; b.textContent = old; return;
       }
+      const x = find(ds.give || ds.allback || ds.reopen || ds.del);
+      if (!x) return;
+      const rid = x.rid, its = (x.data?.items || []).map((i) => i.id).filter((id) => S.items[id]);
+      if (ds.give) {
+        const up = { ['!anfragen/' + rid + '/s']: 'a', ['!anfragen/' + rid + '/at']: { '.sv': 'timestamp' } };
+        for (const id of its) { up['items/' + id + '/st'] = 'v'; up['items/' + id + '/vg'] = x.data.prod || null; }
+        x.rec.s = 'a'; x.rec.at = Date.now();
+        save(up, `📤 ${its.length} ${its.length === 1 ? 'Teil' : 'Teile'} ausgegeben.`, { render: false });
+        reqCount = Math.max(0, reqCount - 1); reqFilter = 'out';
+      } else if (ds.allback) {
+        save({ ...backUp(its.filter((id) => isOut(S.items[id]))), ['!anfragen/' + rid + '/d']: true }, '↩️ Alles zurück im Fundus. Bestellung erledigt.', { render: false });
+        x.rec.d = true;
+      } else if (ds.reopen) {
+        save({ ['!anfragen/' + rid + '/d']: null }, null, { render: false });
+        x.rec.d = null; reqFilter = reqState(x.rec); if (reqFilter === 'new') reqCount++;
+      } else if (ds.del) {
+        if (!confirm('Diese Bestellung löschen? Die Teile behalten ihren Status.')) return;
+        save({ ['!anfragen/' + rid]: null }, 'Gelöscht.', { render: false });
+        reqList = reqList.filter((y) => y !== x);
+        if (reqState(x.rec) === 'new') reqCount = Math.max(0, reqCount - 1);
+      }
+      paint();
+    });
+    if (reload || !reqList) {
+      try { reqList = await loadReqList(); } catch (err) {
+        if (location.hash === '#/anfragen') box.innerHTML = `<p class="banner">${err.status === 401 || err.status === 403 ? 'Bestellungen sind noch nicht freigeschaltet (Datenbank-Regeln, siehe Einrichtung).' : 'Bestellungen konnten nicht geladen werden.'}</p>`;
+        return;
+      }
+      paint();
+    }
+  }
+
+  // ---------- Alle vergebenen Teile, nach Produktion ----------
+  function showLent() {
+    document.title = 'Vergeben · Fundus';
+    const ids = lentIds();
+    const groups = new Map();
+    for (const id of ids) { const k = S.items[id].vg || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(id); }
+    const keys = [...groups.keys()].sort((a, b) => (!a - !b) || collator.compare(a, b));
+    frame(`
+      <nav class="crumbs"><a href="#/">Fundus</a><span>›</span>Vergeben</nav>
+      ${ordTabs('vergeben')}
+      <form class="quickback noprint" autocomplete="off">
+        <label for="qb">Schnell zurückbuchen</label>
+        <div><input id="qb" name="q" inputmode="numeric" placeholder="Inventar-Nr., z. B. 07" enterkeyhint="done"><button class="btn primary">↩️ Zurück</button></div>
+        <small class="muted">Nummer eintippen und Enter – das Teil ist sofort wieder im Fundus.</small>
+      </form>
+      ${!ids.length ? '<p class="empty">🎉 Alles ist im Fundus. Nichts ist vergeben.</p>' : keys.map((k) => `
+        <section class="lentgroup">
+          <div class="lg-head"><h2>${k ? esc(k) : 'Ohne Produktion'} <small>${groups.get(k).length}</small></h2>
+            <button type="button" class="btn small" data-grpback="${esc(k)}">↩️ Alle zurück</button></div>
+          <ul class="cartlist">${groups.get(k).sort((a, b) => collator.compare(S.items[a].f?.nummer || '', S.items[b].f?.nummer || '')).map((id) => { const it = S.items[id]; return `
+            <li>${miniImg(id, it)}
+              <div class="cl-text"><strong>${esc(it.n)}</strong><small>${metaLine(it)}</small><small>📍 ${esc(it.f?.standort || pathText(it.c))}</small></div>
+              <button type="button" class="btn small" data-back="${id}">↩️ Zurück</button></li>`; }).join('')}</ul>
+        </section>`).join('')}
+    `);
+    const qb = $app.querySelector('.quickback');
+    qb.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = qb.q.value.trim().replace(/^0+(?=\d)/, '');
+      if (!q) return;
+      const hit = Object.keys(S.items).filter((id) => String(S.items[id].f?.nummer || '').trim().replace(/^0+(?=\d)/, '') === q);
+      if (!hit.length) return toast(`Keine Inventar-Nr. ${qb.q.value.trim()} gefunden.`);
+      const out = hit.filter((id) => isOut(S.items[id]));
+      if (!out.length) { qb.q.select(); return toast(`„${S.items[hit[0]].n}“ ist schon im Fundus.`); }
+      save(backUp(out), `↩️ „${S.items[out[0]].n}“ ist zurück im Fundus.`, { render: false });
+      showLent();
+      $app.querySelector('#qb').focus();
+    });
+    $app.querySelector('main').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-back],[data-grpback]'); if (!b) return;
+      if (b.dataset.back) { save(backUp([b.dataset.back]), '↩️ Zurück im Fundus.', { render: false }); return showLent(); }
+      const k = b.dataset.grpback;
+      const grp = ids.filter((id) => (S.items[id].vg || '') === k);
+      if (!confirm(`Alle ${grp.length} Teile${k ? ` von „${k}“` : ''} zurück in den Fundus?`)) return;
+      save(backUp(grp), `↩️ ${grp.length} Teile zurück im Fundus.`, { render: false });
+      showLent();
     });
   }
 

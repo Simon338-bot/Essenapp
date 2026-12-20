@@ -26,6 +26,11 @@ QR-Plakat zum Ausdrucken: **https://simon338-bot.github.io/Essenapp/fundus/plaka
 - **Status:** Jedes Teil ist „im Fundus“ (grün) oder „vergeben“ (rot), sichtbar als Plakette auf dem Foto.
   Umschalten über ⋯ am Teil, den Knopf auf der Detailseite oder im Formular; optional mit Produktion.
 - **Eigene Titelbilder:** ⋯ an einer Kategorie → „Eigenes Titelbild hochladen“ (geht auch für leere Kategorien).
+- **Bestellungen:** Im Bearbeitungsmodus zeigt die Startseite oben „neue Bestellungen“ und „Teile vergeben“.
+  Bestellungen laufen in drei Schritten: **Neu** → „📤 Ausgeben“ (alle Teile werden „vergeben“ für die Produktion)
+  → **Ausgegeben** (jedes Teil einzeln „↩️ Zurück“ oder „Alles zurück in den Fundus“) → **Erledigt**.
+  Unter **„📤 Vergeben“** stehen alle vergebenen Teile nach Produktion, mit „Alle zurück“ pro Produktion und
+  **Schnell zurückbuchen**: Inventar-Nr. eintippen, Enter, fertig.
 - **Warenkorb:** Besucher tippen bei Teilen auf 🛒, oben rechts erscheint der Warenkorb. Dort Name, Produktion
   usw. eintragen und „Anfrage senden“. Das Fundus-Team sieht die Anfragen im Bearbeitungsmodus über
   „Bearbeiten an“ → „🛒 Anfragen“ (mit Fotos, Nr., Standort), kann sie drucken, alle Teile auf „vergeben“ setzen,
