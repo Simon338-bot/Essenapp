@@ -434,8 +434,8 @@
     const meta = n ? `${n} ${n === 1 ? 'Teil' : 'Teile'}` : subs ? `${subs} Bereiche` : 'noch leer';
     const hue = hueOf(c.n);
     return `
-      <a class="ctile ${cover || own ? 'has-img' : ''} ${own && c.cs === 'd' ? 'drawn' : ''}" href="#/k/${cid}" style="--h:${hue}">
-        ${own ? `<img data-cover="${cid}" alt="">` : cover ? `<img data-thumb="${cover}" alt="">` : ''}
+      <a class="ctile has-img ${(own && c.cs === 'd') || (!own && !cover) ? 'drawn' : ''}" href="#/k/${cid}" style="--h:${hue}">
+        ${own ? `<img data-cover="${cid}" alt="">` : cover ? `<img data-thumb="${cover}" alt="">` : '<img src="bilder/titel/rahmen.svg" class="loaded" alt="">'}
         <span class="ctext"><strong>${esc(c.n)}</strong><small>${meta}</small></span>
         ${edit.key ? `<button type="button" class="dots" data-catmenu="${cid}" aria-label="Kategorie bearbeiten">⋯</button>` : ''}
       </a>`;

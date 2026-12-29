@@ -95,9 +95,10 @@ def svg(body):
 <filter id="r2"><feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="9"/><feDisplacementMap in="SourceGraphic" scale="3"/></filter></defs>
 <rect width="400" height="300" fill="#fff"/>
 <g fill="none" stroke="#222" stroke-width="1.4" stroke-linecap="round" filter="url(#r2)">{FRAME}</g>
-<g fill="none" stroke="#111" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" filter="url(#r)">{body}</g>
-<g fill="none" stroke="#111" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity=".45" transform="translate(1.6 -1.2)" filter="url(#r2)">{body}</g>
+<g transform="translate(200 116) scale(.72) translate(-200 -150)"><g fill="none" stroke="#111" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" filter="url(#r)">{body}</g>
+<g fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".45" transform="translate(1.6 -1.2)" filter="url(#r2)">{body}</g></g>
 </svg>'''
+open('rahmen.svg','w').write(svg(''))
 names=list(D)
 html='<html><body style="margin:0;display:grid;grid-template-columns:repeat(6,1fr);gap:6px;background:#ccc;font:12px sans-serif">'
 for n in names:
