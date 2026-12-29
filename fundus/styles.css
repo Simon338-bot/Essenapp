@@ -547,3 +547,8 @@ body { background: #fff url("bilder/muster-buegel.png?v=5") 0 0 / 220px 220px re
 .btn.danger { border-color: var(--accent); }
 .btn.on { border-color: #1d6b32; }
 .btn.ghost { border: 2px dashed #b8b0a5; }
+
+/* Handy: Kategorien untereinander */
+@media (max-width: 599px) {
+  .cgrid { grid-template-columns: 1fr; gap: 18px; max-width: 420px; margin-left: auto; margin-right: auto; }
+}
