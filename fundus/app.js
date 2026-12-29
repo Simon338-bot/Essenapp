@@ -712,7 +712,7 @@
             : '<p class="muted">Noch keine weiteren Angaben.</p>'}
           <div class="actions">
             <button type="button" class="btn primary ${cart.has(id) ? 'on' : ''}" data-cart="${id}">${cart.has(id) ? '✓ Im Warenkorb' : '🛒 In den Warenkorb'}</button>
-            <button type="button" class="btn" data-act="pdf">📄 A5-Blatt herunterladen</button>
+            <button type="button" class="btn" data-act="pdf">📄 Blatt herunterladen (A4)</button>
           </div>
           ${edit.key ? `
           <div class="editrow">
@@ -1636,7 +1636,7 @@
   }
 
   // =========================================================
-  //  A5-Blatt (PDF)
+  //  Datenblatt (PDF, A4)
   // =========================================================
   let logoPng = null;
   async function getLogoPng() {
@@ -1738,85 +1738,132 @@
     const nm = entries.length === 1 ? (entries[0].data.prod || 'Anfrage') : 'Anfragen';
     doc.save(`Packliste - ${nm.replace(/[\\/:*?"<>|]+/g, ' ').trim()}.pdf`);
   }
+  let handFont = null;
+  async function addHandFont(doc) {
+    if (!handFont) {
+      const buf = new Uint8Array(await (await fetch('vendor/PatrickHand-Regular.ttf')).arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      handFont = btoa(bin);
+    }
+    doc.addFileToVFS('PatrickHand.ttf', handFont);
+    doc.addFont('PatrickHand.ttf', 'hand', 'normal');
+  }
+  // Skizzen-Striche wie auf den Kacheln
+  function sketchKit(doc) {
+    let seed = 7;
+    const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280 - 0.5; };
+    const line = (x1, y1, x2, y2, w = 0.35, col = [40, 38, 36], over = 1.6) => {
+      doc.setDrawColor(...col); doc.setLineCap('round');
+      const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+      for (let k = 0; k < 2; k++) {
+        doc.setLineWidth(k ? w * 0.55 : w);
+        const o = k ? 0.45 : 0, j = () => rnd() * 0.5;
+        const ax = x1 - ux * over * (k ? 0.4 : 1), ay = y1 - uy * over * (k ? 0.4 : 1) + o + j();
+        const bx = x2 + ux * over * (k ? 1 : 0.5), by = y2 + uy * over * (k ? 1 : 0.5) + o + j();
+        const mx = (ax + bx) / 2 - uy * rnd() * 0.8, my = (ay + by) / 2 + ux * rnd() * 0.8;
+        doc.lines([[mx - ax, my - ay], [bx - mx, by - my]], ax, ay);
+      }
+    };
+    const frame = (x, y, w, h, lw = 0.35) => {
+      line(x, y, x + w, y, lw); line(x, y + h, x + w, y + h, lw);
+      line(x, y, x, y + h, lw); line(x + w, y, x + w, y + h, lw);
+    };
+    return { line, frame };
+  }
   async function makePdf(id) {
     const it = S.items[id];
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ unit: 'mm', format: 'a5', orientation: 'portrait', compress: true });
-    const W = 148, H = 210, M = 12, CW = W - 2 * M;
-    const ink = [24, 22, 20], soft = [110, 104, 98], line = [215, 208, 198], accent = [150, 28, 38];
+    const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
+    await addHandFont(doc);
+    const W = 210, H = 297, M = 18, CW = W - 2 * M;
+    const ink = [24, 22, 20], soft = [120, 114, 106], faint = [200, 194, 186], accent = [192, 40, 58];
+    const { line, frame } = sketchKit(doc);
 
-    // Kopf
+    // Kopf: Logo + handgeschriebenes „Fundus“
     const logo = await getLogoPng();
-    const lh = 13, lw = (logo.w / logo.h) * lh;
-    doc.addImage(logo.data, 'PNG', M - 1, M - 2, lw, lh);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...accent);
-    doc.text('FUNDUS', W - M, M + 2, { align: 'right', charSpace: 0.8 });
-    if (it.f?.nummer) { doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(...ink); doc.text('Nr. ' + it.f.nummer, W - M, M + 8.5, { align: 'right' }); }
-    let y = M + lh + 2;
-    doc.setDrawColor(...ink); doc.setLineWidth(0.5); doc.line(M, y, W - M, y);
-    y += 8;
+    const lh = 17, lw = (logo.w / logo.h) * lh;
+    doc.addImage(logo.data, 'PNG', M - 1, M - 3, lw, lh);
+    doc.setFont('hand', 'normal'); doc.setFontSize(34); doc.setTextColor(...accent);
+    const fx = M + lw + 6;
+    doc.text('Fundus', fx, M + 10);
+    const fw = doc.getTextWidth('Fundus');
+    doc.setDrawColor(...accent); doc.setLineWidth(0.7); doc.setLineCap('round');
+    doc.lines([[fw * 0.5, -0.9], [fw * 0.55, 0.6]], fx - 1, M + 13.5);
+    if (it.f?.nummer) {
+      doc.setFont('hand', 'normal'); doc.setFontSize(12); doc.setTextColor(...soft);
+      doc.text('Inventar-Nr.', W - M, M + 1, { align: 'right' });
+      doc.setFontSize(30); doc.setTextColor(...ink);
+      doc.text(String(it.f.nummer), W - M, M + 12, { align: 'right' });
+    }
+    let y = M + lh + 3;
+    line(M, y, W - M, y, 0.45);
+    y += 13;
 
-    // Titel
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...ink);
+    // Titel + Kategorie + Status
+    doc.setFont('hand', 'normal'); doc.setFontSize(32); doc.setTextColor(...ink);
     const title = doc.splitTextToSize(it.n || '', CW);
     doc.text(title, M, y);
-    y += title.length * 7;
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...soft);
-    doc.text(doc.splitTextToSize(pathText(it.c), CW), M, y - 1);
-    y += 4;
+    y += (title.length - 1) * 11.5 + 7;
+    doc.setFontSize(14); doc.setTextColor(...soft);
+    const path = doc.splitTextToSize(pathText(it.c), CW - 40);
+    doc.text(path, M, y);
+    const out = isOut(it);
+    doc.setTextColor(...(out ? accent : [46, 125, 70]));
+    doc.text(out ? 'vergeben' + (it.vg ? ' – ' + it.vg : '') : 'im Fundus', W - M, y, { align: 'right' });
+    y += (path.length - 1) * 5.5 + 7;
 
-    // Tabelle vorbereiten (Höhe messen)
-    // Alle Felder – leere bekommen eine Leerzeile zum Ausfüllen von Hand
+    // Tabelle vorbereiten
     const rows = FIELDS.filter((f) => f.k !== 'nummer' || !it.f?.nummer).map((f) => [f.l, fieldVal(it, f)]);
     for (const [k, v] of it.x || []) if (String(k || '').trim() || String(v || '').trim()) rows.push([k, String(v || '')]);
-    const LW = 34, VW = CW - LW - 3, FS = 9.5, LH = 4.1, PAD = 1.7;
-    doc.setFontSize(FS);
+    const LW = 44, VW = CW - LW - 4, FS = 11, LH = 5, PAD = 2.4;
     const prepared = rows.map(([k, v]) => {
-      doc.setFont('helvetica', 'bold'); const kl = doc.splitTextToSize(String(k), LW);
-      doc.setFont('helvetica', 'normal'); const vl = v ? doc.splitTextToSize(String(v), VW) : [];
-      return { kl, vl, empty: !v, h: Math.max(kl.length, vl.length, 1) * LH + 2 * PAD + (v ? 0 : 1.2) };
+      doc.setFont('hand', 'normal'); doc.setFontSize(15); const kl = doc.splitTextToSize(String(k), LW);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(FS); const vl = v ? doc.splitTextToSize(String(v), VW) : [];
+      return { kl, vl, empty: !v, h: Math.max(kl.length * 5.6, vl.length * LH, 5) + 2 * PAD + (v ? 0 : 2) };
     });
     const tableH = prepared.reduce((s, r) => s + r.h, 0);
-    const FOOT = 24;
+    const FOOT = 30;
     const bottom = H - M - FOOT;
 
-    // Foto
+    // Foto im Skizzenrahmen
     let photo = null;
     if (it.pc) { try { photo = (await getPhotos(id))[0]; } catch { /* ohne Foto */ } }
     if (photo) {
       const img = await loadImage(photo);
-      const room = bottom - y - tableH - 5;
-      const maxH = Math.max(36, Math.min(92, room));
-      let pw = CW, ph = (img.naturalHeight / img.naturalWidth) * pw;
+      const room = bottom - y - tableH - 16;
+      const maxH = Math.max(50, Math.min(115, room));
+      let pw = CW - 20, ph = (img.naturalHeight / img.naturalWidth) * pw;
       if (ph > maxH) { ph = maxH; pw = (img.naturalWidth / img.naturalHeight) * ph; }
       const px = M + (CW - pw) / 2;
-      doc.addImage(photo, 'JPEG', px, y, pw, ph);
-      doc.setDrawColor(...line); doc.setLineWidth(0.3); doc.rect(px, y, pw, ph);
-      y += ph + 5;
+      doc.addImage(photo, 'JPEG', px, y + 2, pw, ph);
+      frame(px - 3, y - 1, pw + 6, ph + 6, 0.4);
+      y += ph + 14;
     }
 
-    // Tabelle zeichnen
     const footer = () => {
-      const fy = H - M - FOOT + 4;
-      doc.setDrawColor(...line); doc.setLineWidth(0.3); doc.line(M, fy, W - M, fy);
+      const fy = H - M - FOOT + 6;
+      line(M, fy, W - M, fy, 0.4);
       const url = CFG.SITE_URL + '#/t/' + id;
-      drawQr(doc, url, W - M - 17, fy + 3, 17);
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(...ink);
-      doc.text(`${CFG.THEATER} · Fundus`, M, fy + 7);
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...soft);
-      doc.text('Online ansehen: QR-Code scannen', M, fy + 11.5);
-      doc.text('Stand: ' + new Date(it.u || Date.now()).toLocaleDateString('de-DE'), M, fy + 15.5);
+      drawQr(doc, url, W - M - 20, fy + 4, 20);
+      doc.setFont('hand', 'normal'); doc.setFontSize(17); doc.setTextColor(...ink);
+      doc.text(`${CFG.THEATER} · `, M, fy + 10);
+      const tw = doc.getTextWidth(`${CFG.THEATER} · `);
+      doc.setTextColor(...accent); doc.text('Fundus', M + tw, fy + 10);
+      doc.setFontSize(13); doc.setTextColor(...soft);
+      doc.text('Online ansehen: QR-Code scannen', M, fy + 16.5);
+      doc.text('Stand: ' + new Date(it.u || Date.now()).toLocaleDateString('de-DE'), M, fy + 22);
     };
-    doc.setFontSize(FS);
-    prepared.forEach((r, i) => {
-      if (y + r.h > bottom) { footer(); doc.addPage('a5', 'portrait'); y = M + 4; }
-      if (i % 2 === 0) { doc.setFillColor(246, 242, 236); doc.rect(M, y, CW, r.h, 'F'); }
-      doc.setTextColor(...soft); doc.setFont('helvetica', 'bold');
-      doc.text(r.kl, M + 2, y + PAD + 3.1);
-      doc.setTextColor(...ink); doc.setFont('helvetica', 'normal');
-      if (r.empty) { doc.setDrawColor(190, 182, 172); doc.setLineWidth(0.25); doc.line(M + LW + 3, y + r.h - PAD, W - M - 2, y + r.h - PAD); }
-      else doc.text(r.vl, M + LW + 3, y + PAD + 3.1);
+
+    // Tabelle: Handschrift-Beschriftung, Skizzenlinien
+    prepared.forEach((r) => {
+      if (y + r.h > bottom) { footer(); doc.addPage('a4', 'portrait'); y = M + 6; }
+      doc.setFont('hand', 'normal'); doc.setFontSize(15); doc.setTextColor(...soft);
+      doc.text(r.kl, M + 1, y + PAD + 4.2);
+      if (r.empty) line(M + LW + 4, y + r.h - PAD - 0.5, W - M - 2, y + r.h - PAD - 0.5, 0.3, [150, 144, 136], 0.4);
+      else { doc.setFont('helvetica', 'normal'); doc.setFontSize(FS); doc.setTextColor(...ink); doc.text(r.vl, M + LW + 4, y + PAD + 4); }
       y += r.h;
+      line(M, y, W - M, y, 0.2, faint, 0.8);
     });
     footer();
     const safe = (it.n || 'Teil').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 60);
