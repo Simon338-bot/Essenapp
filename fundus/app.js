@@ -370,7 +370,7 @@
           <span class="brand-word">Fundus</span>
         </a>
         <form class="search" role="search">
-          <input type="search" name="q" placeholder="Suchen …" value="${esc(search)}" aria-label="Im Fundus suchen" enterkeyhint="search">
+          <input type="search" name="q" placeholder="Was suchst du?" value="${esc(search)}" aria-label="Im Fundus suchen" enterkeyhint="search">
         </form>
         <a class="cartpill" href="#/warenkorb" aria-label="Warenkorb" ${cart.get().length ? '' : 'hidden'}>🛒 <b>${cart.get().length}</b></a>
         ${edit.key ? `<button type="button" class="editpill" data-act="editmenu" aria-label="Bearbeitungsmodus">✏️ <span>Bearbeiten an</span><b class="reqn" ${reqCount ? '' : 'hidden'}>${reqCount}</b><b class="saving" hidden></b></button>` : ''}
@@ -386,22 +386,22 @@
     const form = $app.querySelector('.search');
     let t;
     const input = form.q;
-    const doSearch = () => {
-      const q = input.value.trim();
-      if (q) history.replaceState(null, '', '#/suche/' + encodeURIComponent(q));
-      if (q) { currentHash = location.hash; renderSearchResults(q); } else if (location.hash.startsWith('#/suche')) go('#/');
+    const toSearch = (q) => {
+      const h = '#/suche/' + encodeURIComponent(q);
+      if (location.hash.startsWith('#/suche')) history.replaceState(null, '', h); else history.pushState(null, '', h);
+      currentHash = location.hash; document.title = 'Suche · Fundus'; renderSearchResults(q);
     };
-    form.addEventListener('submit', (e) => { e.preventDefault(); input.blur(); doSearch(); });
-    input.addEventListener('input', () => {
-      clearTimeout(t);
-      t = setTimeout(() => {
-        if (!location.hash.startsWith('#/suche') && input.value.trim()) {
-          history.pushState(null, '', '#/suche/' + encodeURIComponent(input.value.trim()));
-          currentHash = location.hash;
-        }
-        doSearch();
-      }, 200);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault(); clearTimeout(t);
+      const q = input.value.trim();
+      if (/^\d+$/.test(q)) {
+        const hit = Object.keys(S.items).find((id) => normNr(S.items[id].f?.nummer) === normNr(q));
+        if (hit) { input.blur(); return go('#/t/' + hit); }
+      }
+      input.blur(); toSearch(q);
     });
+    input.addEventListener('focus', () => { if (!location.hash.startsWith('#/suche')) toSearch(input.value.trim()); });
+    input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => toSearch(input.value.trim()), 200); });
     $app.querySelector('[data-act="login"]')?.addEventListener('click', showLogin);
     $app.querySelector('[data-act="editmenu"]')?.addEventListener('click', () => sheet('Bearbeitungsmodus', [
       [`🛒 Bestellungen${reqCount ? ` (${reqCount} neu)` : ''}`, () => go('#/anfragen')],
@@ -569,33 +569,102 @@
   // =========================================================
   //  Suche
   // =========================================================
+  // ---------- Suche: verzeiht Tippfehler, kennt ähnliche Wörter, Schnellfilter ----------
+  const SYN = [
+    ['weste', 'pullunder', 'gilet'], ['jackett', 'sakko', 'blazer', 'jacke'], ['hut', 'huete', 'zylinder', 'melone', 'fedora', 'strohhut'],
+    ['muetze', 'kappe', 'cap', 'beanie', 'baskenmuetze'], ['hose', 'jeans', 'pants', 'bundfaltenhose'], ['kleid', 'robe', 'abendkleid'],
+    ['schuh', 'stiefel', 'pumps', 'sandale', 'halbschuh'], ['peruecke', 'wig', 'haarteil'], ['bart', 'schnurrbart', 'vollbart'],
+    ['krawatte', 'schlips', 'binder'], ['fliege', 'schleife'], ['mantel', 'jacke', 'umhang', 'cape'], ['pulli', 'pullover', 'sweater', 'strick'],
+    ['hemd', 'bluse', 'oberteil'], ['shirt', 'tshirt', 't-shirt'], ['tasche', 'handtasche', 'beutel'], ['schal', 'tuch', 'halstuch', 'stola'],
+    ['korsett', 'mieder', 'corsage'], ['krone', 'diadem', 'tiara'], ['maske', 'larve'], ['rock', 'tuetue', 'tutu'],
+  ];
+  const stem = (t) => (t.length >= 5 ? t.replace(/(en|er|es|e|n|s)$/, '') : t);
+  function variants(t) {
+    const out = new Set([t, stem(t)]);
+    for (const g of SYN) if (g.some((w) => w === t || stem(w) === stem(t))) g.forEach((w) => out.add(stem(w)));
+    return [...out].filter((v) => v.length >= 2 || v === t);
+  }
+  function lev(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i]; let best = i;
+      for (let j = 1; j <= b.length; j++) { cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); best = Math.min(best, cur[j]); }
+      if (best > max) return max + 1;
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  // Wie gut passt ein Suchwort? 3 = genau, 2 = Wortstamm/ähnliches Wort, 1 = mit Tippfehler, 0 = gar nicht
+  function tokenScore(t, hay, words) {
+    if (hay.includes(t)) return 3;
+    if (variants(t).some((v) => hay.includes(v))) return 2;
+    if (t.length >= 4) { const k = t.length >= 7 ? 2 : 1; if (words.some((w) => w.length >= 3 && (lev(w, t, k) <= k || (w.length > t.length && lev(w.slice(0, t.length), t, k) <= k)))) return 1; }
+    return 0;
+  }
+  const qTokens = (q) => fold(q).split(/[\s,]+/).filter(Boolean);
+  const normNr = (s) => String(s || '').trim().replace(/^0+(?=\d)/, '');
+  const sf = { avail: false, size: '', col: -1 }; // Schnellfilter
+  const sizeKey = (s) => String(s || '').toUpperCase().replace(/\s+/g, '');
+  const sizeParts = (s) => sizeKey(s).split(/[\/,;\-–]+|BIS/).filter(Boolean);
+  function sizeOptions() {
+    const cnt = new Map();
+    for (const it of Object.values(S.items)) for (const p of sizeParts(it.f?.groesse)) if (p.length <= 5) cnt.set(p, (cnt.get(p) || 0) + 1);
+    const ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', '3XL'];
+    return [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 16).map(([k]) => k)
+      .sort((a, b) => { const ia = ORDER.indexOf(a), ib = ORDER.indexOf(b); if (ia >= 0 || ib >= 0) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); return collator.compare(a, b); });
+  }
+  const passFilters = (it) => (!sf.avail || !isOut(it)) && (!sf.size || sizeParts(it.f?.groesse).includes(sf.size)) && (sf.col < 0 || colorOf(it) === sf.col);
+  const anyFilter = () => sf.avail || sf.size || sf.col >= 0;
   function searchItems(q) {
-    const tokens = fold(q).split(/[\s,]+/).filter(Boolean);
-    if (!tokens.length) return [];
+    const tokens = qTokens(q);
+    const nr = /^\d+$/.test(q.trim()) ? normNr(q) : null;
     const scored = [];
     for (const [id, it] of Object.entries(S.items)) {
+      if (!passFilters(it)) continue;
+      if (!tokens.length) { scored.push([id, 0]); continue; }
+      if (nr && normNr(it.f?.nummer) === nr) { scored.push([id, 100]); continue; }
       const name = fold(it.n);
-      const hay = [it.n, pathText(it.c), isOut(it) ? 'vergeben ' + (it.vg || '') : 'im Fundus', ...Object.values(it.f || {}), ...(it.x || []).flat()].map(fold).join(' \n ');
-      if (!tokens.every((t) => hay.includes(t))) continue;
-      const score = tokens.filter((t) => name.includes(t)).length;
-      scored.push([id, score]);
+      const hay = [it.n, pathText(it.c), isOut(it) ? 'vergeben ' + (it.vg || '') : 'im Fundus verfuegbar', ...Object.values(it.f || {}), ...(it.x || []).flat()].map(fold).join(' \n ');
+      const words = hay.split(/[^a-z0-9]+/).filter(Boolean);
+      let total = 0, ok = true;
+      for (const t of tokens) { const sc = tokenScore(t, hay, words); if (!sc) { ok = false; break; } total += sc + (name.includes(t) ? 2 : 0); }
+      if (ok) scored.push([id, total]);
     }
+    if (!tokens.length) return scored.map(([id]) => id).sort((a, b) => (colorOf(S.items[a]) - colorOf(S.items[b])) || collator.compare(S.items[a].n || '', S.items[b].n || ''));
     return scored.sort((a, b) => b[1] - a[1] || collator.compare(S.items[a[0]].n || '', S.items[b[0]].n || '')).map(([id]) => id);
   }
   function searchCats(q) {
-    const tokens = fold(q).split(/[\s,]+/).filter(Boolean);
-    return Object.keys(S.cats).filter((id) => { const h = fold(pathText(id)); return tokens.every((t) => h.includes(t)); })
-      .filter((id) => tokens.some((t) => fold(S.cats[id].n).includes(t)));
+    const tokens = qTokens(q);
+    if (!tokens.length) return [];
+    return Object.keys(S.cats).filter((id) => {
+      const n = fold(S.cats[id].n); const words = n.split(/[^a-z0-9]+/).filter(Boolean);
+      return tokens.some((t) => tokenScore(t, n, words) >= 1) && tokens.every((t) => tokenScore(t, fold(pathText(id)), fold(pathText(id)).split(/[^a-z0-9]+/)) >= 1);
+    });
+  }
+  function filterBar() {
+    const sizes = sizeOptions();
+    const cols = [...new Set(Object.values(S.items).map(colorOf))].filter((i) => i < NO_COLOR).sort((a, b) => a - b);
+    return `<div class="sfbar">
+      <button type="button" class="sfchip ${sf.avail ? 'on' : ''}" data-sf="avail">✓ nur verfügbar</button>
+      ${sizes.length ? `<div class="sfrow"><span class="sflabel">Größe</span>${sizes.map((z) => `<button type="button" class="sfchip ${sf.size === z ? 'on' : ''}" data-sf="size" data-v="${esc(z)}">${esc(z)}</button>`).join('')}</div>` : ''}
+      ${cols.length ? `<div class="sfrow"><span class="sflabel">Farbe</span>${cols.map((i) => `<button type="button" class="sfdot ${sf.col === i ? 'on' : ''}" data-sf="col" data-v="${i}" style="--c:${COLORS[i].hex}" aria-label="${COLORS[i].n}" title="${COLORS[i].n}"></button>`).join('')}</div>` : ''}
+      ${anyFilter() ? '<button type="button" class="sfreset" data-sf="reset">Filter zurücksetzen</button>' : ''}
+    </div>`;
   }
   function resultsHtml(q) {
     const cats = searchCats(q).slice(0, 12);
-    const its = searchItems(q);
+    const show = q.trim() || anyFilter();
+    const its = show ? searchItems(q) : [];
     return `
-      <h1 class="page-title small">Suche: „${esc(q)}“</h1>
+      <h1 class="page-title small">${q.trim() ? `Suche: „${esc(q)}“` : 'Suchen & filtern'}</h1>
+      ${filterBar()}
       ${cats.length ? `<div class="chips">${cats.map((id) => `<a class="chip" href="#/k/${id}">${esc(pathText(id))}</a>`).join('')}</div>` : ''}
-      ${its.length ? `<p class="muted">${its.length} ${its.length === 1 ? 'Teil' : 'Teile'} gefunden</p><div class="grid items">${its.map(itemTile).join('')}</div>`
-        : '<p class="empty">Nichts gefunden. Vielleicht mit weniger Wörtern suchen?</p>'}`;
+      ${!show ? '<p class="empty">Tippe oben ein, was du suchst, zum Beispiel „Weste blau“ oder eine Inventar-Nr. – oder wähle Größe und Farbe.</p>'
+        : its.length ? `<p class="muted">${its.length} ${its.length === 1 ? 'Teil' : 'Teile'} gefunden</p><div class="grid items">${its.map(itemTile).join('')}</div>`
+          : '<p class="empty">Nichts gefunden. Vielleicht mit weniger Wörtern suchen oder einen Filter entfernen?</p>'}`;
   }
+  const curQuery = () => (location.hash.startsWith('#/suche') ? decodeURIComponent(location.hash.replace(/^#\/suche\/?/, '')) : '');
   function showSearch(q) {
     document.title = `Suche · Fundus`;
     frame(resultsHtml(q), { search: q });
@@ -1348,6 +1417,16 @@
     }
     const sb = e.target.closest('[data-status]');
     if (sb) { e.preventDefault(); return setStatus(sb.dataset.status, !isOut(S.items[sb.dataset.status])); }
+    const sfb = e.target.closest('[data-sf]');
+    if (sfb) {
+      const k = sfb.dataset.sf, v = sfb.dataset.v;
+      if (k === 'avail') sf.avail = !sf.avail;
+      else if (k === 'size') sf.size = sf.size === v ? '' : v;
+      else if (k === 'col') sf.col = sf.col === +v ? -1 : +v;
+      else { sf.avail = false; sf.size = ''; sf.col = -1; }
+      const y = window.scrollY; renderSearchResults(curQuery()); window.scrollTo(0, y);
+      return;
+    }
     const add = e.target.closest('[data-addcat]');
     if (add) { e.preventDefault(); return editCategory(null, add.dataset.addcat); }
   });
