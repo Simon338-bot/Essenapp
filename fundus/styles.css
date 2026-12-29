@@ -477,3 +477,12 @@ legend small { font-weight: 400; color: var(--soft); }
 }
 .sfdot.on { outline: 3px solid #111; outline-offset: 2px; }
 .sfreset { justify-self: start; background: none; border: 0; padding: 0; font: 400 18px var(--hand); color: var(--accent); text-decoration: underline; cursor: pointer; }
+
+/* Leere Kategorien: nur im Bearbeitungsmodus sichtbar */
+.ctile.empty-cat img { opacity: .4 !important; }
+.ctile.empty-cat .ctext { opacity: .55; }
+.ctile .leer {
+  position: absolute; left: 8%; top: 11%; transform: rotate(-4deg); z-index: 3; white-space: nowrap;
+  font: 400 15px/1 var(--hand); color: var(--accent); background: #fff; padding: 3px 8px;
+  border: 1.5px solid var(--accent); border-radius: 255px 10px 225px 10px / 10px 225px 10px 255px;
+}

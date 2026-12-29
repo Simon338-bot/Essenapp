@@ -282,6 +282,8 @@
   const S = { cats: cached.cats || {}, items: cached.items || {}, loaded: false, error: null };
   const edit = { key: (LS.get('fundus-edit') || {}).key || null, priv: (LS.get('fundus-edit') || {}).priv || null };
 
+  // Besucher sehen nur Kategorien, in denen (auch in Unterkategorien) Teile sind
+  const shownChildren = (pid) => (edit.key ? children(pid) : children(pid).filter((id) => countIn(id) > 0));
   function children(pid) {
     return Object.entries(S.cats).filter(([, c]) => (c.p || '') === (pid || ''))
       .sort(([, a], [, b]) => (a.o ?? 0) - (b.o ?? 0) || collator.compare(a.n, b.n)).map(([id]) => id);
@@ -434,9 +436,10 @@
     const meta = n ? `${n} ${n === 1 ? 'Teil' : 'Teile'}` : subs ? `${subs} Bereiche` : 'noch leer';
     const hue = hueOf(c.n);
     return `
-      <a class="ctile has-img ${(own && c.cs === 'd') || (!own && !cover) ? 'drawn' : ''}" href="#/k/${cid}" style="--h:${hue}">
+      <a class="ctile has-img ${edit.key && !n ? 'empty-cat' : ''} ${(own && c.cs === 'd') || (!own && !cover) ? 'drawn' : ''}" href="#/k/${cid}" style="--h:${hue}">
         ${own ? `<img data-cover="${cid}" alt="">` : cover ? `<img data-thumb="${cover}" alt="">` : '<img src="bilder/titel/rahmen.svg" class="loaded" alt="">'}
         <span class="ctext"><strong>${esc(c.n)}</strong><small>${meta}</small></span>
+        ${edit.key && !n ? '<span class="leer" title="Nur im Bearbeitungsmodus sichtbar">leer</span>' : ''}
         ${edit.key ? `<button type="button" class="dots" data-catmenu="${cid}" aria-label="Kategorie bearbeiten">⋯</button>` : ''}
       </a>`;
   }
@@ -472,7 +475,7 @@
   // =========================================================
   function showHome() {
     document.title = `Fundus · ${CFG.THEATER}`;
-    const top = children('');
+    const top = shownChildren('');
     const total = Object.keys(S.items).length;
     frame(`
       <section class="hero">
@@ -495,7 +498,7 @@
   function showCategory(cid) {
     const c = S.cats[cid];
     document.title = `${c.n} · Fundus`;
-    const subs = children(cid);
+    const subs = shownChildren(cid);
     const its = itemsIn(cid);
     frame(`
       ${crumbs(cid)}
@@ -637,7 +640,7 @@
   function searchCats(q) {
     const tokens = qTokens(q);
     if (!tokens.length) return [];
-    return Object.keys(S.cats).filter((id) => {
+    return Object.keys(S.cats).filter((id) => edit.key || countIn(id) > 0).filter((id) => {
       const n = fold(S.cats[id].n); const words = n.split(/[^a-z0-9]+/).filter(Boolean);
       return tokens.some((t) => tokenScore(t, n, words) >= 1) && tokens.every((t) => tokenScore(t, fold(pathText(id)), fold(pathText(id)).split(/[^a-z0-9]+/)) >= 1);
     });
