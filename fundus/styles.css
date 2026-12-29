@@ -488,6 +488,6 @@ legend small { font-weight: 400; color: var(--soft); }
 }
 
 /* Hintergrund: gezeichnete Kleiderbügel */
-body { background: #fff url("bilder/muster-buegel.svg") 0 0 / 220px 220px repeat; }
+body { background: #fff url("bilder/muster-buegel.svg?v=2") 0 0 / 260px 260px repeat; }
 .hero p, .crumbs { text-shadow: 0 0 6px #fff, 0 0 2px #fff; }
 .ctile.drawn { box-shadow: 0 0 0 6px #fff; }
