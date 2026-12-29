@@ -488,6 +488,20 @@ legend small { font-weight: 400; color: var(--soft); }
 }
 
 /* Hintergrund: gezeichnete Kleiderbügel */
-body { background: #fff url("bilder/muster-buegel.png?v=4") 0 0 / 220px 220px repeat; }
+body { background: #fff url("bilder/muster-buegel.png?v=5") 0 0 / 220px 220px repeat; }
 .hero p, .crumbs { text-shadow: 0 0 6px #fff, 0 0 2px #fff; }
 .ctile.drawn { box-shadow: 0 0 0 6px #fff; }
+
+/* Lesbarkeit: weißes „Papier“ hinter normaler Schrift */
+.hero p, .crumbs, .muted, .tile-label, .section-title, .empty, .stline {
+  background: #fff; width: fit-content; max-width: 100%; box-sizing: border-box;
+  padding: 2px 8px; margin-left: -8px; border-radius: 8px; text-shadow: none;
+}
+.empty { margin-left: auto; margin-right: auto; padding: 14px 18px; }
+.tile-label { margin-left: 0; padding: 4px 8px; }
+.detail-info, .sfbar, .foot, .reqcard, .lentgroup, .ostrip, .quickback, .cartlist {
+  background: #fff; border-radius: 12px;
+}
+.detail-info { padding: 14px 16px; }
+.sfbar { padding: 8px 10px; margin-left: -10px; margin-right: -10px; }
+.foot { padding-left: 12px; padding-right: 12px; }
