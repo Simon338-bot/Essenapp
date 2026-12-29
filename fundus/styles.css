@@ -409,3 +409,12 @@ legend small { font-weight: 400; color: var(--soft); }
 .lg-head small { color: var(--soft); font: 600 14px var(--body); margin-left: 6px; }
 .lg-head .btn, .seg button { white-space: nowrap; }
 @media (max-width: 480px) { .seg button { font-size: 13px; padding: 10px 2px; } }
+
+/* Gezeichnete Titelbilder: hell, Name unter der Zeichnung */
+.ctile.drawn { background: #fff; justify-content: flex-end; padding-top: 0; }
+.ctile.drawn img { inset: 6px 6px 50px; width: calc(100% - 12px); height: calc(100% - 56px); object-fit: contain; background: #fff; }
+.ctile.drawn::after { display: none; }
+.ctile.drawn .cemoji { display: none; }
+.ctile.drawn .ctext { color: var(--ink); }
+.ctile.drawn .ctext small { opacity: .6; }
+@media (max-width: 640px) { .ctile.drawn img { inset: 4px 4px 48px; width: calc(100% - 8px); height: calc(100% - 52px); } }

@@ -434,9 +434,8 @@
     const meta = n ? `${n} ${n === 1 ? 'Teil' : 'Teile'}` : subs ? `${subs} Bereiche` : 'noch leer';
     const hue = hueOf(c.n);
     return `
-      <a class="ctile ${cover || own ? 'has-img' : ''}" href="#/k/${cid}" style="--h:${hue}">
+      <a class="ctile ${cover || own ? 'has-img' : ''} ${own && c.cs === 'd' ? 'drawn' : ''}" href="#/k/${cid}" style="--h:${hue}">
         ${own ? `<img data-cover="${cid}" alt="">` : cover ? `<img data-thumb="${cover}" alt="">` : ''}
-        <span class="cemoji" aria-hidden="true">${catEmoji(c)}</span>
         <span class="ctext"><strong>${esc(c.n)}</strong><small>${meta}</small></span>
         ${edit.key ? `<button type="button" class="dots" data-catmenu="${cid}" aria-label="Kategorie bearbeiten">⋯</button>` : ''}
       </a>`;
@@ -501,7 +500,7 @@
     frame(`
       ${crumbs(cid)}
       <div class="titlerow">
-        <h1 class="page-title"><span class="title-emoji">${catEmoji(c)}</span>${esc(c.n)}</h1>
+        <h1 class="page-title">${esc(c.n)}</h1>
         ${edit.key ? `<button type="button" class="btn small" data-catmenu="${cid}">⋯ Kategorie</button>` : ''}
       </div>
       ${subs.length ? `<div class="cgrid">${subs.map(catTile).join('')}${edit.key ? addCatTile(cid) : ''}</div>`
@@ -874,7 +873,7 @@
     if (i > 0) entries.push(['⬅️ Weiter nach vorne', () => reorder(cid, -1)]);
     if (i < sib.length - 1) entries.push(['➡️ Weiter nach hinten', () => reorder(cid, 1)]);
     entries.push(['🖼️ Eigenes Titelbild hochladen', () => uploadCover(cid)]);
-    if (c.cv) entries.push(['🧹 Eigenes Titelbild entfernen', () => save({ ['covers/' + cid]: null, ['cats/' + cid + '/cv']: null }, 'Titelbild entfernt.')]);
+    if (c.cv) entries.push(['🧹 Eigenes Titelbild entfernen', () => save({ ['covers/' + cid]: null, ['cats/' + cid + '/cv']: null, ['cats/' + cid + '/cs']: null }, 'Titelbild entfernt.')]);
     entries.push(['📁 Verschieben in …', () => moveCategory(cid)]);
     entries.push(['🗑️ Löschen', () => deleteCategory(cid), 'danger']);
     sheet(`${catEmoji(c)} ${c.n}`, entries);
@@ -1006,7 +1005,7 @@
         try { data = scaleTo(await loadImage(url), 700, 0.78); } finally { URL.revokeObjectURL(url); }
         const v = Date.now();
         await imgCache.set(`c:${cid}:${v}`, data);
-        save({ ['covers/' + cid]: data, ['cats/' + cid + '/cv']: v }, '🖼️ Titelbild gesetzt.');
+        save({ ['covers/' + cid]: data, ['cats/' + cid + '/cv']: v, ['cats/' + cid + '/cs']: null }, '🖼️ Titelbild gesetzt.');
       } catch (e) { console.warn(e); toast('Dieses Bild konnte nicht gelesen werden.'); }
     });
   }
