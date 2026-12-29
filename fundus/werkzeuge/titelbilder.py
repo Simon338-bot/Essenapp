@@ -89,22 +89,64 @@ D = {
  'Handschuhe': P("M150 250 L150 170 Q130 150 115 120 Q110 108 122 107 Q136 110 150 134 L152 70 Q155 58 165 60 Q173 62 173 72 L175 124 L178 55 Q181 45 191 46 Q200 48 199 58 L198 124 L203 62 Q206 52 215 53 Q224 55 222 66 L220 130 L226 85 Q229 76 237 78 Q245 80 243 90 L238 176 Q234 202 232 250 Z")+P("M150 228 H232 M150 240 H232"),
 }
 FRAME = P("M14 22 L388 18 M12 282 L390 280 M20 12 L24 290 M380 10 L378 292")+P("M18 26 L384 24 M16 276 L386 276")
-def svg(body):
+
+def F(d): return f'<path d="{d}"/>'
+def Cc(x,y,r): return f'<circle cx="{x}" cy="{y}" r="{r}"/>'
+ACC = {
+ 'Herren': [(F("M200 100 l-9 10 l9 62 l9 -62 z"), '#d63a4f'), (F("M186 112 L200 162 L214 112 L200 100 Z"), '#ffffff')],
+ 'Damen': [(F("M182 150 Q200 158 218 150 L216 160 Q200 166 184 160 Z"), '#f3c84b')],
+ 'Kinder': [(F("M300 70 l6 14 l15 2 l-11 10 l3 15 l-13 -8 l-13 8 l3 -15 l-11 -10 l15 -2 z"), '#f3c84b'), (F("M188 94 h24 v16 h-24 z"), '#e8664f')],
+ 'Non-binär': [(F("M160 162 H240 L238 172 H162 Z"), '#f3c84b'), (F("M300 80 l4 10 l10 4 l-10 4 l-4 10 l-4 -10 l-10 -4 l10 -4 z"), '#e8789a'), (F("M100 120 l3 8 l8 3 l-8 3 l-3 8 l-3 -8 l-8 -3 l8 -3 z"), '#4fb3c9'), (F("M110 210 l3 8 l8 3 l-8 3 l-3 8 l-3 -8 l-8 -3 l8 -3 z"), '#f3c84b')],
+ 'Allgemein & Unisex': [(F("M140 78 L118 90 L114 160 L124 160 L126 120 L126 200 H154 L154 120 L156 160 L166 160 L162 90 Z"), '#5b8fd6'), (F("M200 78 L190 98 L196 128 L176 210 H224 L204 128 L210 98 Z"), '#e8789a'), (F("M260 78 L240 88 L234 230 H286 L280 88 Z"), '#5fa36b')],
+ 'Perücken': [(F("M170 84 Q170 44 200 44 Q230 44 230 84 Q230 124 200 130 Q170 124 170 84"), '#f1dcc0'), (F("M172 150 h56 v10 h-56 z"), '#888')],
+ 'Hüte': [(F("M152 172 Q200 186 248 172 L249 190 Q200 204 151 190 Z"), '#d63a4f')],
+ 'Schuhe': [(F("M170 202 L174 146 Q214 142 238 130 Q274 120 302 148 Q342 160 350 184 L350 202 Z"), '#2f2f3a')],
+ 'Accessoires': [(Cc(150,110,28)+Cc(250,110,28), '#9fd3ee')],
+ 'Kleider': [(F("M120 222 Q200 240 280 222 L284 236 Q200 256 116 236 Z M146 186 Q200 200 254 186 L262 198 Q200 214 138 198 Z"), '#f7d6df'), (F("M178 128 Q200 136 222 128 L220 140 Q200 146 180 140 Z"), '#f3c84b')],
+ 'Blusen & Oberteile': [(F("M200 90 l-18 -11 v22 z M200 90 l18 -11 v22 z"), '#c0283a')],
+ 'Pullover & Strick': [(F("M158 118 l10 12 l10 -12 l10 12 l10 -12 l10 12 l10 -12 l10 12 l10 -12 l10 12 l10 -12 v14 l-10 12 l-10 -12 l-10 12 l-10 -12 l-10 12 l-10 -12 l-10 12 l-10 -12 l-10 12 l-10 -12 z"), '#f6f1e4'), (F("M146 214 H254 V232 H146 Z"), '#3f7d4e')],
+ 'Jacken & Mäntel': [(F("M128 162 H272 V172 H128 Z"), '#6b4428')],
+ 'Pullunder & Westen': [(F("M176 158 l16 22 l-16 22 l-16 -22 z M224 158 l16 22 l-16 22 l-16 -22 z"), '#c0283a'), (F("M200 180 l16 22 l-16 22 l-16 -22 z"), '#3f5f9e')],
+ 'Sakkos & Jacketts': [(F("M228 112 h22 l-3 8 h-16 z"), '#d63a4f'), (F("M186 112 L200 162 L214 112 L200 100 Z"), '#ffffff')],
+ 'Fräcke': [(F("M200 98 l-15 -9 v18 z M200 98 l15 -9 v18 z"), '#c0283a'), (F("M186 110 L200 150 L214 110 L200 96 Z"), '#ffffff')],
+ 'T-Shirts': [(F("M152 150 H248 V172 H152 Z"), '#ffffff')],
+ 'Jacken': [(F("M170 66 Q172 34 200 34 Q228 34 230 66 Q200 86 170 66"), '#f3c84b')],
+ 'Historisch': [(F("M182 74 q-28 -4 -28 20 q12 14 30 2 Z M218 74 q28 -4 28 20 q-12 14 -30 2 Z"), '#f0c33c'), (F("M116 226 Q200 244 284 226 L290 240 Q200 262 110 240 Z"), '#f0c33c')],
+ 'Korsetts & Mieder': [(F("M192 94 L208 106 L208 216 L192 216 Z"), '#1d1d1d')],
+ 'Wilde Hüte': [(F("M236 142 Q262 66 332 48 Q306 92 286 122 Q268 142 236 142"), '#3fb0a5'), (Cc(168,168,12)+Cc(150,160,9)+Cc(186,160,9)+Cc(168,150,9), '#f3c84b')],
+ 'Mützen & Kappen': [(F("M126 200 h148 v30 h-148 z"), '#f6f1e4'), (Cc(200,88,20), '#ffffff')],
+ 'Kronen & Kopfschmuck': [(Cc(160,204,7), '#d63a4f'), (Cc(200,204,8), '#3f8fd6'), (Cc(240,204,7), '#3fa35b'), (Cc(110,92,9)+Cc(200,72,9)+Cc(290,92,9), '#d63a4f')],
+ 'Masken': [(F("M110 120 q-10 -30 20 -40 l6 8 q-20 10 -14 32 Z M290 120 q10 -30 -20 -40 l-6 8 q20 10 14 32 Z"), '#f0c33c'), (F("M290 178 L330 262 L336 258 L296 174 Z"), '#6b4428')],
+ 'Damenschuhe': [(F("M120 192 L128 254 H140 L138 200 Z"), '#1d1d1d')],
+ 'Kinderschuhe': [(Cc(212,186,6), '#f3c84b'), (F("M116 228 H284 v10 H116 z"), '#ffffff')],
+ 'Allgemein': [(F("M88 224 H312 Q312 246 298 246 H102 Q88 246 88 224"), '#ffffff'), (F("M120 206 Q180 196 240 210 L238 218 Q180 205 122 214 Z"), '#f3c84b')],
+ 'Schmuck': [(F("M200 196 l-14 20 l14 26 l14 -26 z"), '#d63a4f')],
+ 'Taschen': [(Cc(200,178,8), '#f0c33c'), (F("M120 132 L200 176 L280 132 Z"), '#a85730')],
+ 'Gürtel & Hosenträger': [(F("M112 120 h40 v60 h-40 z"), '#f0c33c')],
+ 'Schals & Tücher': [(F("M198 146 H228 V158 H198 Z M197 176 H227 V188 H197 Z M196 206 H226 V218 H196 Z"), '#f3c84b')],
+ 'Krawatten & Fliegen': [(F("M270 150 L222 122 L222 178 Z M270 150 L318 122 L318 178 Z"), '#3f5f9e'), (F("M262 140 h16 v20 h-16 z"), '#2f3f6e')],
+ 'Fächer & Schirme': [(F("M200 236 L58 184 A150 150 0 0 1 120 110 Z M200 236 L200 86 A150 150 0 0 1 280 110 Z"), '#b088d6')],
+ 'Handschuhe': [(F("M150 228 H232 V240 H150 Z"), '#c0283a')],
+ 'Stiefel': [(F("M148 244 H304 v12 H148 z"), '#1d1d1d')],
+}
+
+COL={'Damen': '#e8789a', 'Herren': '#3f5f9e', 'Kinder': '#5b8fd6', 'Non-binär': '#a77bd6', 'Allgemein & Unisex': '#d9a441', 'Kostümteile': '#f1dca7', 'Perücken': '#c98b4a', 'Hüte': '#3a3a3a', 'Schuhe': '#9a5b34', 'Accessoires': '#e2b33c', 'Kleider': '#d94f6e', 'Röcke': '#e9a03b', 'Blusen & Oberteile': '#f3b7c6', 'Pullover & Strick': '#5fa36b', 'Jacken & Mäntel': '#b5733d', 'Hemden': '#9cc3e8', 'Hosen': '#4c5b7a', 'Pullunder & Westen': '#e0b84f', 'Sakkos & Jacketts': '#6e7f99', 'Fräcke': '#2f2f3a', 'T-Shirts': '#e8664f', 'Jacken': '#4f9a8e', 'Historisch': '#9b6bc4', 'Kostümunterbau': '#e9d9bf', 'Kragen & Rüschen': '#f4ecd8', 'Korsetts & Mieder': '#c0283a', 'Mit Ansatz': '#d8b46a', 'Ohne Ansatz': '#b8662f', 'Bärte & Haarteile': '#7a4b2a', 'Klassische Hüte': '#5a4636', 'Wilde Hüte': '#d6457a', 'Mützen & Kappen': '#e8664f', 'Kronen & Kopfschmuck': '#f0c33c', 'Masken': '#c0283a', 'Damenschuhe': '#d63a4f', 'Herrenschuhe': '#8a5230', 'Kinderschuhe': '#f29bb5', 'Stiefel': '#6b4428', 'Allgemein': '#4aa3c9', 'Brillen': '#8ecae6', 'Schmuck': '#e8c24a', 'Taschen': '#c96b3c', 'Gürtel & Hosenträger': '#8a5a33', 'Schals & Tücher': '#e5774f', 'Krawatten & Fliegen': '#c0283a', 'Fächer & Schirme': '#e88fb0', 'Handschuhe': '#f0e2c8'}
+def svg(body, col='#ccc', acc=()):
     return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="1200" height="900">
 <defs><filter id="r" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="4.5"/></filter>
-<filter id="r2"><feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="9"/><feDisplacementMap in="SourceGraphic" scale="3"/></filter></defs>
+<filter id="wc" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="3" seed="2"/><feDisplacementMap in="SourceGraphic" scale="9"/><feGaussianBlur stdDeviation=".6"/></filter><filter id="r2"><feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="9"/><feDisplacementMap in="SourceGraphic" scale="3"/></filter></defs>
 <rect width="400" height="300" fill="#fff"/>
 <g fill="none" stroke="#222" stroke-width="1.4" stroke-linecap="round" filter="url(#r2)">{FRAME}</g>
-<g transform="translate(200 116) scale(.72) translate(-200 -150)"><g fill="none" stroke="#111" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" filter="url(#r)">{body}</g>
+<g transform="translate(200 116) scale(.72) translate(-200 -150)"><g fill="{col}" stroke="{col}" stroke-width="3" stroke-linejoin="round" opacity=".78" transform="translate(4 4)" filter="url(#wc)">{body}</g>{"".join(f'<g fill="{c}" stroke="{c}" stroke-width="2" opacity=".92" transform="translate(2 2)" filter="url(#wc)">{a}</g>' for a,c in acc)}<g fill="none" stroke="#111" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" filter="url(#r)">{body}</g>
 <g fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".45" transform="translate(1.6 -1.2)" filter="url(#r2)">{body}</g></g>
 </svg>'''
-open('rahmen.svg','w').write(svg(''))
+
 names=list(D)
 html='<html><body style="margin:0;display:grid;grid-template-columns:repeat(6,1fr);gap:6px;background:#ccc;font:12px sans-serif">'
 for n in names:
     fn=n.replace(' & ','_').replace(' ','_').replace('ü','ue').replace('ä','ae').replace('ö','oe')
-    open(fn+'.svg','w').write(svg(D[n]))
+    open(fn+'.svg','w').write(svg(D[n], COL.get(n,'#ccc'), ACC.get(n,())))
     html+=f'<div><img src="{fn}.svg" style="width:100%;display:block"><b>{n}</b></div>'
-open('sheet.html','w').write(html+'</body></html>')
-json.dump({n:n.replace(' & ','_').replace(' ','_').replace('ü','ue').replace('ä','ae').replace('ö','oe') for n in names},open('map.json','w'),ensure_ascii=False)
+open('sheet_bunt.html','w').write(html+'</body></html>')
+pass#json.dump({n:n.replace(' & ','_').replace(' ','_').replace('ü','ue').replace('ä','ae').replace('ö','oe') for n in names},open('map.json','w'),ensure_ascii=False)
 print(len(names))
