@@ -497,3 +497,53 @@ body { background: #fff url("bilder/muster-buegel.png?v=5") 0 0 / 220px 220px re
   color: #111; font-weight: 600;
 }
 .tile-label small { font-weight: 500; }
+
+/* ---------- Gezeichnete Symbole statt Emojis ---------- */
+.ic { width: 1.2em; height: 1.2em; vertical-align: -.24em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.btn .ic, .sheet-btn .ic { margin-right: 2px; }
+.sheet-btn { display: flex; align-items: center; gap: 10px; }
+.sheet-btn .ic { width: 22px; height: 22px; }
+.ph-draw { position: absolute; inset: 8% 10%; width: 80%; height: 84%; object-fit: contain; opacity: .9; }
+.ph:not(.noimg) .ph-draw { display: none; }
+.cl-img .ph-draw { inset: 4px; width: calc(100% - 8px); height: calc(100% - 8px); }
+.temoji { width: 34px; height: 26px; object-fit: contain; vertical-align: middle; margin-right: 8px; }
+.big-draw { width: 220px; max-width: 70%; display: block; margin: 0 auto 6px; }
+
+/* Warenkorb im Skizzen-Look */
+.cartbtn { background: #fff; color: #111; border: 2px solid #111; border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; box-shadow: none; }
+.cartbtn .ic { width: 22px; height: 22px; }
+.cartbtn.on { background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: none; }
+.cartpill { border: 2px solid var(--accent); border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; }
+.cartpill .ic { width: 20px; height: 20px; }
+.cl-rm { background: #fff; border: 2px solid #111; border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; display: grid; place-items: center; }
+.cl-rm .ic { width: 18px; height: 18px; }
+
+/* Bestellungen im Skizzen-Look */
+.ostrip a, .otabs a, .reqcard, .cartlist li, .lentgroup, .quickback {
+  box-shadow: none; border: 2px solid #111; border-radius: 22px 6px 20px 8px / 8px 20px 6px 22px; background: #fff;
+}
+.ostrip span .ic { width: 34px; height: 34px; stroke-width: 1.8; }
+.ostrip b { font: 400 34px/1 var(--hand); }
+.ostrip a.hot { background: #fff; color: var(--accent); border-color: var(--accent); }
+.ostrip a.hot small { color: var(--accent); }
+.otabs a { font-family: var(--hand); font-weight: 400; font-size: 19px; display: inline-flex; align-items: center; gap: 6px; }
+.otabs a.on { background: #111; color: #fff; }
+.seg { background: transparent; padding: 0; gap: 8px; }
+.seg button { border: 2px solid #111; background: #fff; border-radius: 255px 12px 225px 12px / 12px 225px 12px 255px;
+  font-family: var(--hand); font-weight: 400; font-size: 18px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.seg button.on { background: #111; color: #fff; box-shadow: none; }
+.seg button.on b { color: #fff; }
+.reqcard { padding: 18px 18px 14px; }
+.reqcard h2 { font: 400 28px/1.1 var(--hand); }
+.reqcard.st-out { border-left-width: 2px; border-color: #b3202f; }
+.reqcard .cartlist li { border: 0; border-bottom: 1.5px dashed #cfc8be; border-radius: 0; background: transparent; padding: 10px 2px; }
+.reqcard .cartlist li:last-child { border-bottom: 0; }
+.reqnote { background: #fff; border: 1.5px dashed #c9a227; }
+.cl-text small .ic { width: 14px; height: 14px; vertical-align: -.15em; }
+.cl-img { border: 1.5px solid #111; border-radius: 10px 4px 12px 5px / 5px 12px 4px 10px; overflow: hidden; position: relative; background: #fff; }
+.stbadge .ic { width: 14px; height: 14px; }
+.btn { box-shadow: none; border: 2px solid #111; border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; }
+.btn.primary { border-color: #111; }
+.btn.danger { border-color: var(--accent); }
+.btn.on { border-color: #1d6b32; }
+.btn.ghost { border: 2px dashed #b8b0a5; }

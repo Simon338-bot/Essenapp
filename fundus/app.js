@@ -79,25 +79,41 @@
     ['Accessoires', ['Brillen', 'Schmuck', 'Taschen', 'Gürtel & Hosenträger', 'Handschuhe', 'Schals & Tücher', 'Krawatten & Fliegen', 'Fächer & Schirme']],
   ];
 
-  // ---------- Emojis für Kategorien ----------
-  const EMOJI_RULES = [
-    [/damenschuh|pumps|absatz/, '👠'], [/herrenschuh/, '👞'], [/kinderschuh|turnschuh|sneaker/, '👟'], [/stiefel/, '👢'], [/schuh/, '👞'],
-    [/kinder/, '🧸'], [/non.?binaer|divers|queer/, '🌈'], [/unisex|allgemein/, '👕'],
-    [/damen|frau/, '👗'], [/herren|maenner|mann/, '👔'],
-    [/kleid/, '👗'], [/rock|roecke/, '👗'], [/bluse|oberteil|top|shirt/, '👚'], [/hose|jeans/, '👖'],
-    [/pullunder|weste/, '🦺'], [/pullover|strick/, '🧶'], [/sakko|jackett|anzug|anzuege|frack|smoking/, '🤵'],
-    [/mantel|maentel|jacke/, '🧥'], [/hemd/, '👔'],
-    [/histor/, '🏰'], [/fantasie|maerchen|fee/, '🧚'], [/uniform|beruf/, '💂'],
-    [/kostuemteil|naeh/, '🧵'], [/kragen|rueschen/, '🎀'], [/korsett|mieder/, '🎀'], [/umhang|umhaenge|cape/, '🧛'],
-    [/schuerze/, '🧑‍🍳'], [/unterrock|petticoat|tutu/, '🩰'],
-    [/bunt/, '🌈'], [/bart|baerte|haarteil/, '🧔'], [/ohne ansatz/, '💁'], [/ansatz|peruecke/, '💇'],
-    [/wild/, '🤠'], [/muetze|kappe|cap/, '🧢'], [/krone|kopfschmuck|diadem/, '👑'], [/hut|huete/, '🎩'],
-    [/brille/, '👓'], [/schmuck|kette|ring/, '💍'], [/tasche/, '👜'], [/guertel|hosentraeger/, '🎗️'],
-    [/handschuh/, '🧤'], [/schal|tuch|tuecher/, '🧣'], [/krawatte|fliege/, '👔'], [/faecher|schirm/, '🌂'],
-    [/accessoire|zubehoer/, '💍'], [/requisit/, '🎭'], [/maske/, '🎭'],
-  ];
-  const EMOJI_CHOICES = ['👗', '👔', '👕', '👚', '👖', '🧥', '🦺', '🧶', '🤵', '👘', '🩱', '🩳', '🧸', '🌈', '🎭', '🧵', '🎀', '💇', '🧔', '🎩', '👒', '🤠', '🧢', '👑', '👞', '👠', '👡', '👢', '👟', '🩰', '👓', '🕶️', '💍', '📿', '👜', '👛', '🧤', '🧣', '🌂', '🏰', '🧚', '🧛', '💂', '🧙', '🦸', '🤡', '⚔️', '🎪', '✨', '📦'];
-  const catEmoji = (c) => (c && c.e) || (EMOJI_RULES.find(([re]) => re.test(fold(c?.n || ''))) || [])[1] || '✨';
+  // ---------- Gezeichnete Symbole (statt Emojis) ----------
+  const IC = {
+    cart: '<path d="M2.5 4.2 5.3 4l2.3 11.2q.3 1.1 1.4 1l9.6-.2M6.1 7l14.5.3-1.6 5.7-11.8.2"/><circle cx="9.5" cy="19.6" r="1.4"/><circle cx="17" cy="19.4" r="1.4"/>',
+    edit: '<path d="M4 20l1-4.4L15.8 4.7q1.2-1.1 2.5.1l1 1q1 1.2-.1 2.3L8.4 19Z"/><path d="M14 6.6l3.5 3.4"/>',
+    lock: '<path d="M5.2 10.8Q5 10 6 10l12.1.2q.9.1.8 1l-.2 8.1q-.1.9-1 .8L6.1 20q-.9-.1-.8-1Z"/><path d="M8 10V7.4q.2-3.8 4-3.8 3.9.1 4 3.9v2.6M12 14v2.6"/>',
+    camera: '<path d="M3.2 8.2Q3.3 7 4.4 7h3.2l1.6-2.4h5.7l1.5 2.5h3.3q1.2.1 1.1 1.3l-.2 10.2q-.1 1.1-1.2 1L4.5 19.4q-1.2-.1-1.2-1.2Z"/><circle cx="12" cy="13.2" r="3.6"/>',
+    give: '<path d="M4 10.5l.3 9.1 15.5-.2-.2-9.1M12 15.5V3.8M7.8 7.6 12 3.5l4.3 4.3"/>',
+    back: '<path d="M9 14.5 4.2 9.8l5-4.6M4.6 9.8h10q5.4.2 5.2 5.2-.2 4.8-5.4 4.8h-3.9"/>',
+    check: '<path d="M4.2 12.8l5.2 5.2L20 5.6"/>',
+    doc: '<path d="M6 3.2l8.6.1 4.4 4.5-.2 12.8-12.9-.1ZM14.4 3.5V8h4.4M8.6 12.4h7M8.7 16H14"/>',
+    image: '<path d="M3.5 5l17 .2-.2 14-16.7-.2ZM4 17l5.2-5.6 4.2 4.2L16 13l4 4"/><circle cx="15.6" cy="9" r="1.5"/>',
+    folder: '<path d="M3.2 6.4Q3.3 5 4.6 5h4.7l1.9 2.2h8.3q1.3.1 1.2 1.4l-.2 9.8q-.1 1.2-1.3 1.2L4.6 19.4q-1.2-.1-1.2-1.3Z"/>',
+    left: '<path d="M19.5 12.2H5M10.6 6.2l-6 5.9 5.8 6"/>',
+    right: '<path d="M4.5 12.2H19M13.4 6.2l6 5.9-5.8 6"/>',
+    trash: '<path d="M4 6.6h16.2M9.3 6.4V4.2h5.5v2.3M6.2 6.8l1.1 13.4h9.6L18 6.9M10.2 10.5l.3 6.1M13.9 10.4l-.3 6.3"/>',
+    send: '<path d="M3.4 11.2l17.2-7.6-6 17-3.2-7.6ZM11.4 13l9-9.2"/>',
+    pin: '<path d="M12 21q-6.4-7.2-6.2-11.6Q6 3.4 12 3.4q6.1.1 6.2 6-.1 4.4-6.2 11.6Z"/><circle cx="12" cy="9.4" r="2.4"/>',
+    star: '<path d="M12 3.4l2.4 5.6 6 .4-4.6 3.9 1.5 6.1-5.3-3.3-5.3 3.4 1.5-6.2-4.6-4 6-.3Z"/>',
+    door: '<path d="M6 20.6V3.6l9.6.2v16.6M3.6 20.6h11.8M12.4 12v.6M17 12h5M20 9.8l2.2 2.2-2.2 2.2"/>',
+    hanger: '<path d="M12 7.6Q12 5 13.8 5t1.8 1.8q-.1 1.4-1.7 1.8-1.8.4-1.9 2ZM12 10.6 3 16.8q-.8.8.3 1.2h17.4q1.1-.4.3-1.2Z"/>',
+    list: '<path d="M9 6.2h11M9 12.1h11M9 18h10.4M3.6 6l1 1 1.6-2M3.6 12l1 1 1.6-2M3.6 18l1 1 1.6-2"/>',
+    x: '<path d="M5.5 5.8l12.9 12.4M18.2 5.6 5.8 18.4"/>',
+    rainbow: '<path d="M3 17q0-9.5 9-9.6 9 .1 9 9.6" stroke="#d63a4f"/><path d="M6.2 17q.2-6.2 5.8-6.3 5.6.1 5.8 6.3" stroke="#f0b43c"/><path d="M9.4 17q.2-3 2.6-3t2.6 3" stroke="#3f8fd6"/>',
+  };
+  const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
+  // Zeichnung zur Kategorie (für Teile ohne Foto)
+  const DRAW = {"damen": "Damen", "herren": "Herren", "kinder": "Kinder", "non-binär": "Non-binaer", "allgemein & unisex": "Allgemein_Unisex", "kostümteile": "Kostuemteile", "perücken": "Peruecken", "hüte": "Huete", "schuhe": "Schuhe", "accessoires": "Accessoires", "kleider": "Kleider", "röcke": "Roecke", "blusen & oberteile": "Blusen_Oberteile", "pullover & strick": "Pullover_Strick", "jacken & mäntel": "Jacken_Maentel", "hemden": "Hemden", "hosen": "Hosen", "pullunder & westen": "Pullunder_Westen", "sakkos & jacketts": "Sakkos_Jacketts", "fräcke": "Fraecke", "t-shirts": "T-Shirts", "jacken": "Jacken", "historisch": "Historisch", "kostümunterbau": "Kostuemunterbau", "kragen & rüschen": "Kragen_Rueschen", "korsetts & mieder": "Korsetts_Mieder", "mit ansatz": "Mit_Ansatz", "ohne ansatz": "Ohne_Ansatz", "bärte & haarteile": "Baerte_Haarteile", "klassische hüte": "Klassische_Huete", "wilde hüte": "Wilde_Huete", "mützen & kappen": "Muetzen_Kappen", "kronen & kopfschmuck": "Kronen_Kopfschmuck", "masken": "Masken", "damenschuhe": "Damenschuhe", "herrenschuhe": "Herrenschuhe", "kinderschuhe": "Kinderschuhe", "stiefel": "Stiefel", "allgemein": "Allgemein", "brillen": "Brillen", "schmuck": "Schmuck", "taschen": "Taschen", "gürtel & hosenträger": "Guertel_Hosentraeger", "schals & tücher": "Schals_Tuecher", "krawatten & fliegen": "Krawatten_Fliegen", "fächer & schirme": "Faecher_Schirme", "handschuhe": "Handschuhe"};
+  function catDraw(cid) {
+    for (let id = cid; id && S.cats[id]; id = S.cats[id].p) {
+      const f = DRAW[String(S.cats[id].n || '').toLowerCase()];
+      if (f) return `bilder/titel/${f}.svg`;
+    }
+    return 'bilder/titel/rahmen.svg';
+  }
+  const phDraw = (cid) => `<img class="ph-draw" src="${catDraw(cid)}" alt="" aria-hidden="true">`;
   function hueOf(s) { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) % 360; return h; }
 
   // ---------- Farben (Regenbogen-Reihenfolge: schwarz … weiß) ----------
@@ -375,14 +391,14 @@
         <form class="search" role="search">
           <input type="search" name="q" placeholder="Was suchst du?" value="${esc(search)}" aria-label="Im Fundus suchen" enterkeyhint="search">
         </form>
-        <a class="cartpill" href="#/warenkorb" aria-label="Warenkorb" ${cart.get().length ? '' : 'hidden'}>🛒 <b>${cart.get().length}</b></a>
-        ${edit.key ? `<button type="button" class="editpill" data-act="editmenu" aria-label="Bearbeitungsmodus">✏️ <span>Bearbeiten an</span><b class="reqn" ${reqCount ? '' : 'hidden'}>${reqCount}</b><b class="saving" hidden></b></button>` : ''}
+        <a class="cartpill" href="#/warenkorb" aria-label="Warenkorb" ${cart.get().length ? '' : 'hidden'}>${ic('cart')} <b>${cart.get().length}</b></a>
+        ${edit.key ? `<button type="button" class="editpill" data-act="editmenu" aria-label="Bearbeitungsmodus">${ic('edit')} <span>Bearbeiten an</span><b class="reqn" ${reqCount ? '' : 'hidden'}>${reqCount}</b><b class="saving" hidden></b></button>` : ''}
       </header>
       ${banner}
       <main id="main">${inner}</main>
       <footer class="foot">
         <span>${esc(CFG.THEATER)} · Fundus</span>
-        ${edit.key ? '' : '<button type="button" class="lockbtn" data-act="login">🔒 Bearbeiten</button>'}
+        ${edit.key ? '' : '<button type="button" class="lockbtn" data-act="login">' + ic('lock') + ' Bearbeiten</button>'}
       </footer>
       ${fab}`;
     updateSaving();
@@ -407,10 +423,10 @@
     input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => toSearch(input.value.trim()), 200); });
     $app.querySelector('[data-act="login"]')?.addEventListener('click', showLogin);
     $app.querySelector('[data-act="editmenu"]')?.addEventListener('click', () => sheet('Bearbeitungsmodus', [
-      [`🛒 Bestellungen${reqCount ? ` (${reqCount} neu)` : ''}`, () => go('#/anfragen')],
-      [`📤 Vergebene Teile (${lentIds().length})`, () => go('#/vergeben')],
-      ['🗂️ Kategorien ordnen', () => go('#/kategorien')],
-      ['🚪 Bearbeiten beenden', () => {
+      [`${ic('list')} Bestellungen${reqCount ? ` (${reqCount} neu)` : ''}`, () => go('#/anfragen')],
+      [`${ic('give')} Vergebene Teile (${lentIds().length})`, () => go('#/vergeben')],
+      [`${ic('hanger')} Kategorien ordnen`, () => go('#/kategorien')],
+      [`${ic('door')} Bearbeiten beenden`, () => {
         if (queue.n) return toast('Bitte warten, es wird noch gespeichert …');
         edit.key = null; edit.priv = null; LS.del('fundus-edit'); toast('Bearbeitungsmodus beendet.'); route();
       }],
@@ -456,16 +472,16 @@
       <a class="tile ${isOut(it) ? 'is-out' : ''}" href="#/t/${id}" data-ci="${colorOf(it)}">
         <div class="ph ${it.pc ? '' : 'noimg'}">
           ${it.pc ? `<img data-thumb="${id}" alt="">` : ''}
-          <span class="ph-emoji" aria-hidden="true">${catEmoji(S.cats[it.c])}</span>
+          ${phDraw(it.c)}
           ${stBadge(it)}
-          <button type="button" class="cartbtn ${cart.has(id) ? 'on' : ''}" data-cart="${id}" aria-label="In den Warenkorb">🛒</button>
+          <button type="button" class="cartbtn ${cart.has(id) ? 'on' : ''}" data-cart="${id}" aria-label="In den Warenkorb">${ic('cart')}</button>
           ${edit.key ? `<button type="button" class="dots" data-itemmenu="${id}" aria-label="Teil bearbeiten">⋯</button>` : ''}
         </div>
         <div class="tile-label"><strong>${swatch(colorOf(it))}${esc(it.n || 'Ohne Namen')}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</div>
       </a>`;
   }
   const fabFor = (cid) => (edit.key && cid ? `
-      <label class="fab">📷 <span>Neues Teil</span><input type="file" accept="image/*" multiple class="vh" data-newitem="${cid}"></label>` : '');
+      <label class="fab">${ic('camera')} <span>Neues Teil</span><input type="file" accept="image/*" multiple class="vh" data-newitem="${cid}"></label>` : '');
 
   // Unerwartete Fehler sichtbar machen (hilft bei der Fehlersuche per Screenshot)
   window.addEventListener('error', (e) => toast('Fehler: ' + (e.message || 'unbekannt')));
@@ -485,8 +501,8 @@
         ${total ? `<span class="count">${total} ${total === 1 ? 'Teil' : 'Teile'} im Fundus</span>` : ''}
       </section>
       ${edit.key ? `<div class="ostrip">
-        <a href="#/anfragen" class="${reqCount ? 'hot' : ''}"><span>🛒</span><b>${reqCount}</b><small>neue Bestellung${reqCount === 1 ? '' : 'en'}</small></a>
-        <a href="#/vergeben"><span>📤</span><b>${lentIds().length}</b><small>Teile vergeben</small></a>
+        <a href="#/anfragen" class="${reqCount ? 'hot' : ''}"><span>${ic('list')}</span><b>${reqCount}</b><small>neue Bestellung${reqCount === 1 ? '' : 'en'}</small></a>
+        <a href="#/vergeben"><span>${ic('give')}</span><b>${lentIds().length}</b><small>Teile vergeben</small></a>
       </div>` : ''}
       ${top.length || edit.key ? `<div class="cgrid">${top.map(catTile).join('')}${edit.key ? addCatTile('') : ''}</div>`
         : `<p class="empty">${S.loaded || S.error ? 'Hier ist noch nichts eingetragen.' : 'Lädt …'}</p>`}
@@ -512,7 +528,7 @@
       ${subs.length && its.length ? `<h2 class="section-title">Teile <span>${its.length}</span></h2>` : ''}
       ${its.length > 1 ? colorBar(its) : ''}
       ${its.length ? `<div class="grid">${its.map(itemTile).join('')}</div>` : ''}
-      ${!subs.length && !its.length ? `<div class="empty">${edit.key ? '<p>Noch keine Teile. Unten rechts auf <b>📷 Neues Teil</b> tippen.</p>' : '<p>Hier ist noch nichts eingetragen.</p>'}</div>` : ''}
+      ${!subs.length && !its.length ? `<div class="empty">${edit.key ? '<p>Noch keine Teile. Unten rechts auf <b>Neues Teil</b> tippen.</p>' : '<p>Hier ist noch nichts eingetragen.</p>'}</div>` : ''}
     `, { fab: fabFor(cid) });
     if (its.length > 1) wireColorBar();
   }
@@ -528,7 +544,7 @@
           ${COLORS.slice(0, n).map((c, i) => (present.has(i) ? `<i class="cb-dot" style="left:${(i / (n - 1) * 100).toFixed(1)}%"></i>` : '')).join('')}
         </div>
         <div class="cb-bubble" hidden></div>
-        ${present.has(n) || present.has(NO_COLOR) ? `<button type="button" class="cb-rest" data-ci="${present.has(n) ? n : NO_COLOR}">${present.has(n) ? '🌈 bunt' : 'ohne Farbe'}</button>` : ''}
+        ${present.has(n) || present.has(NO_COLOR) ? `<button type="button" class="cb-rest" data-ci="${present.has(n) ? n : NO_COLOR}">${present.has(n) ? `${ic('rainbow')} bunt` : 'ohne Farbe'}</button>` : ''}
       </div>`;
   }
   function wireColorBar() {
@@ -650,7 +666,7 @@
     const sizes = sizeOptions();
     const cols = [...new Set(Object.values(S.items).map(colorOf))].filter((i) => i < NO_COLOR).sort((a, b) => a - b);
     return `<div class="sfbar">
-      <button type="button" class="sfchip ${sf.avail ? 'on' : ''}" data-sf="avail">✓ nur verfügbar</button>
+      <button type="button" class="sfchip ${sf.avail ? 'on' : ''}" data-sf="avail">${ic('check')} nur verfügbar</button>
       ${sizes.length ? `<div class="sfrow"><span class="sflabel">Größe</span>${sizes.map((z) => `<button type="button" class="sfchip ${sf.size === z ? 'on' : ''}" data-sf="size" data-v="${esc(z)}">${esc(z)}</button>`).join('')}</div>` : ''}
       ${cols.length ? `<div class="sfrow"><span class="sflabel">Farbe</span>${cols.map((i) => `<button type="button" class="sfdot ${sf.col === i ? 'on' : ''}" data-sf="col" data-v="${i}" style="--c:${COLORS[i].hex}" aria-label="${COLORS[i].n}" title="${COLORS[i].n}"></button>`).join('')}</div>` : ''}
       ${anyFilter() ? '<button type="button" class="sfreset" data-sf="reset">Filter zurücksetzen</button>' : ''}
@@ -702,7 +718,7 @@
         <div class="detail-media">
           <div class="mainphoto ph ${it.pc ? '' : 'noimg'}">
             ${it.pc ? `<img data-thumb="${id}" alt="${esc(it.n)}" class="big">` : ''}
-            <span class="ph-emoji" aria-hidden="true">${catEmoji(S.cats[it.c])}</span>
+            ${phDraw(it.c)}
           </div>
           <div class="strip"></div>
         </div>
@@ -712,13 +728,13 @@
           ${rows.length ? `<table class="facts"><tbody>${rows.map(([k, v]) => `<tr><th scope="row">${esc(k)}</th><td>${nl2br(v)}</td></tr>`).join('')}</tbody></table>`
             : '<p class="muted">Noch keine weiteren Angaben.</p>'}
           <div class="actions">
-            <button type="button" class="btn primary ${cart.has(id) ? 'on' : ''}" data-cart="${id}">${cart.has(id) ? '✓ Im Warenkorb' : '🛒 In den Warenkorb'}</button>
-            <button type="button" class="btn" data-act="pdf">📄 Blatt herunterladen (A4)</button>
+            <button type="button" class="btn primary ${cart.has(id) ? 'on' : ''}" data-cart="${id}">${cart.has(id) ? ic('check') + ' Im Warenkorb' : ic('cart') + ' In den Warenkorb'}</button>
+            <button type="button" class="btn" data-act="pdf">${ic('doc')} Blatt herunterladen (A4)</button>
           </div>
           ${edit.key ? `
           <div class="editrow">
-            <a class="btn" href="#/aendern/${id}">✏️ Bearbeiten</a>
-            <button type="button" class="btn" data-status="${id}">${isOut(it) ? '✅ Zurück im Fundus' : '📤 Vergeben'}</button>
+            <a class="btn" href="#/aendern/${id}">${ic('edit')} Bearbeiten</a>
+            <button type="button" class="btn" data-status="${id}">${isOut(it) ? ic('back') + ' Zurück im Fundus' : ic('give') + ' Vergeben'}</button>
             <a class="btn" href="#/kopie/${id}">⧉ Kopie</a>
             <button type="button" class="btn" data-itemmenu="${id}">⋯ Mehr</button>
           </div>` : ''}
@@ -902,35 +918,22 @@
   // Neue Kategorie (cid = null) oder Name/Emoji ändern
   function editCategory(cid, pid = '') {
     const c = cid ? S.cats[cid] : { n: '', p: pid };
-    let emoji = c.e || '';
     const title = cid ? 'Kategorie bearbeiten' : pid ? `Neue Unterkategorie in „${S.cats[pid]?.n}“` : 'Neue Kategorie';
     dialog(`
       <h2>${esc(title)}</h2>
       <form>
         <label>Name<input name="n" value="${esc(c.n)}" required maxlength="60" placeholder="z. B. Kleider"></label>
-        <div class="emoji-head">Emoji <span class="emoji-now"></span> <button type="button" class="linkbtn" data-auto>automatisch</button></div>
-        <div class="emoji-grid">${EMOJI_CHOICES.map((e) => `<button type="button" data-e="${e}">${e}</button>`).join('')}</div>
         <div class="modal-actions"><button type="button" class="btn" data-close>Abbrechen</button><button class="btn primary">${cid ? 'Speichern' : 'Anlegen'}</button></div>
       </form>`, (d, close) => {
       const f = d.querySelector('form');
-      const now = d.querySelector('.emoji-now');
-      const paint = () => {
-        now.textContent = emoji || catEmoji({ n: f.n.value });
-        d.querySelectorAll('[data-e]').forEach((b) => b.classList.toggle('on', b.dataset.e === emoji));
-        d.querySelector('[data-auto]').classList.toggle('on', !emoji);
-      };
-      paint();
-      f.n.addEventListener('input', paint);
-      d.querySelector('.emoji-grid').addEventListener('click', (e) => { const b = e.target.closest('[data-e]'); if (b) { emoji = b.dataset.e; paint(); } });
-      d.querySelector('[data-auto]').addEventListener('click', () => { emoji = ''; paint(); });
       if (!cid) f.n.focus();
       f.addEventListener('submit', (e) => {
         e.preventDefault();
         const n = f.n.value.trim().replace(/\s+/g, ' ');
         if (!n) return;
         close();
-        if (cid) save({ ['cats/' + cid + '/n']: n, ['cats/' + cid + '/e']: emoji || null }, 'Gespeichert.');
-        else save({ ['cats/c' + newId()]: { n, p: pid, o: nextOrder(pid), ...(emoji ? { e: emoji } : {}) } }, 'Kategorie angelegt.');
+        if (cid) save({ ['cats/' + cid + '/n']: n, ['cats/' + cid + '/e']: null }, 'Gespeichert.');
+        else save({ ['cats/c' + newId()]: { n, p: pid, o: nextOrder(pid)} }, 'Kategorie angelegt.');
       });
     });
   }
@@ -939,17 +942,17 @@
     const sib = children(c.p || '');
     const i = sib.indexOf(cid);
     const entries = [
-      ['✏️ Name & Emoji ändern', () => editCategory(cid)],
+      [`${ic('edit')} Umbenennen`, () => editCategory(cid)],
       ['＋ Unterkategorie anlegen', () => editCategory(null, cid)],
-      ['📷 Neues Teil hier', () => go('#/neu/' + cid)],
+      [`${ic('camera')} Neues Teil hier`, () => go('#/neu/' + cid)],
     ];
-    if (i > 0) entries.push(['⬅️ Weiter nach vorne', () => reorder(cid, -1)]);
-    if (i < sib.length - 1) entries.push(['➡️ Weiter nach hinten', () => reorder(cid, 1)]);
-    entries.push(['🖼️ Eigenes Titelbild hochladen', () => uploadCover(cid)]);
-    if (c.cv) entries.push(['🧹 Eigenes Titelbild entfernen', () => save({ ['covers/' + cid]: null, ['cats/' + cid + '/cv']: null, ['cats/' + cid + '/cs']: null }, 'Titelbild entfernt.')]);
-    entries.push(['📁 Verschieben in …', () => moveCategory(cid)]);
-    entries.push(['🗑️ Löschen', () => deleteCategory(cid), 'danger']);
-    sheet(`${catEmoji(c)} ${c.n}`, entries);
+    if (i > 0) entries.push([`${ic('left')} Weiter nach vorne`, () => reorder(cid, -1)]);
+    if (i < sib.length - 1) entries.push([`${ic('right')} Weiter nach hinten`, () => reorder(cid, 1)]);
+    entries.push([`${ic('image')} Eigenes Titelbild hochladen`, () => uploadCover(cid)]);
+    if (c.cv) entries.push([`${ic('x')} Eigenes Titelbild entfernen`, () => save({ ['covers/' + cid]: null, ['cats/' + cid + '/cv']: null, ['cats/' + cid + '/cs']: null }, 'Titelbild entfernt.')]);
+    entries.push([`${ic('folder')} Verschieben in …`, () => moveCategory(cid)]);
+    entries.push([`${ic('trash')} Löschen`, () => deleteCategory(cid), 'danger']);
+    sheet(c.n, entries);
   }
   function reorder(cid, dir) {
     const sib = children(S.cats[cid].p || '');
@@ -965,7 +968,7 @@
     const walk = (pid, depth) => {
       for (const id of children(pid)) {
         if (exclude.has(id)) continue;
-        out.push(`<option value="${id}" ${id === selected ? 'selected' : ''}>${'   '.repeat(depth)}${catEmoji(S.cats[id])} ${esc(S.cats[id].n)}</option>`);
+        out.push(`<option value="${id}" ${id === selected ? 'selected' : ''}>${'   '.repeat(depth)}${esc(S.cats[id].n)}</option>`);
         walk(id, depth + 1);
       }
     };
@@ -1010,12 +1013,12 @@
   function itemMenu(id) {
     const it = S.items[id];
     sheet(it.n, [
-      ['✏️ Bearbeiten', () => go('#/aendern/' + id)],
-      isOut(it) ? ['✅ Zurück im Fundus', () => setStatus(id, false)] : ['📤 Als vergeben markieren', () => setStatus(id, true)],
+      [`${ic('edit')} Bearbeiten`, () => go('#/aendern/' + id)],
+      isOut(it) ? [`${ic('back')} Zurück im Fundus`, () => setStatus(id, false)] : [`${ic('give')} Als vergeben markieren`, () => setStatus(id, true)],
       ['⧉ Kopie anlegen (z. B. andere Farbe)', () => go('#/kopie/' + id)],
-      ['📁 In andere Kategorie', () => moveItem(id)],
-      ['🖼️ Als Titelbild der Kategorie', () => (it.pc ? save({ ['cats/' + it.c + '/cover']: id }, 'Titelbild gesetzt.') : toast('Dieses Teil hat noch kein Foto.'))],
-      ['🗑️ Löschen', () => deleteItem(id), 'danger'],
+      [`${ic('folder')} In andere Kategorie`, () => moveItem(id)],
+      [`${ic('image')} Als Titelbild der Kategorie`, () => (it.pc ? save({ ['cats/' + it.c + '/cover']: id }, 'Titelbild gesetzt.') : toast('Dieses Teil hat noch kein Foto.'))],
+      [`${ic('trash')} Löschen`, () => deleteItem(id), 'danger'],
     ]);
   }
   function moveItem(id) {
@@ -1042,7 +1045,7 @@
   const isOut = (it) => it && it.st === 'v';
   const stBadge = (it) => `<span class="stbadge ${isOut(it) ? 'out' : 'in'}">${isOut(it) ? 'vergeben' : 'im Fundus'}</span>`;
   function setStatus(id, out) {
-    if (!out) return save({ ['items/' + id + '/st']: null, ['items/' + id + '/vg']: null }, '✅ Wieder im Fundus.');
+    if (!out) return save({ ['items/' + id + '/st']: null, ['items/' + id + '/vg']: null }, 'Wieder im Fundus.');
     dialog(`
       <h2>„${esc(S.items[id].n)}“ ist vergeben</h2>
       <form>
@@ -1054,7 +1057,7 @@
       f.addEventListener('submit', (e) => {
         e.preventDefault(); close();
         const vg = f.vg.value.trim();
-        save({ ['items/' + id + '/st']: 'v', ['items/' + id + '/vg']: vg || null }, '📤 Als vergeben markiert.');
+        save({ ['items/' + id + '/st']: 'v', ['items/' + id + '/vg']: vg || null }, 'Als vergeben markiert.');
       });
     });
   }
@@ -1078,7 +1081,7 @@
         try { data = scaleTo(await loadImage(url), 700, 0.78); } finally { URL.revokeObjectURL(url); }
         const v = Date.now();
         await imgCache.set(`c:${cid}:${v}`, data);
-        save({ ['covers/' + cid]: data, ['cats/' + cid + '/cv']: v, ['cats/' + cid + '/cs']: null }, '🖼️ Titelbild gesetzt.');
+        save({ ['covers/' + cid]: data, ['cats/' + cid + '/cv']: v, ['cats/' + cid + '/cs']: null }, 'Titelbild gesetzt.');
       } catch (e) { console.warn(e); toast('Dieses Bild konnte nicht gelesen werden.'); }
     });
   }
@@ -1115,7 +1118,7 @@
     document.querySelectorAll('[data-cart]').forEach((b) => {
       const on = cart.has(b.dataset.cart);
       b.classList.toggle('on', on);
-      if (b.classList.contains('btn')) b.textContent = on ? '✓ Im Warenkorb' : '🛒 In den Warenkorb';
+      if (b.classList.contains('btn')) b.innerHTML = on ? ic('check') + ' Im Warenkorb' : ic('cart') + ' In den Warenkorb';
     });
   }
   // Verschlüsselung: Anfragen kann nur lesen, wer den Bearbeitungs-Code kennt.
@@ -1152,13 +1155,13 @@
     const ids = cart.get();
     frame(`
       <nav class="crumbs"><a href="#/">Fundus</a><span>›</span>Warenkorb</nav>
-      <h1 class="page-title">🛒 Warenkorb</h1>
+      <h1 class="page-title">Warenkorb</h1>
       ${ids.length ? `
         <ul class="cartlist">${ids.map((id) => { const it = S.items[id]; return it ? `
           <li>
-            <a class="cl-img ph ${it.pc ? '' : 'noimg'}" href="#/t/${id}">${it.pc ? `<img data-thumb="${id}" alt="">` : ''}<span class="ph-emoji">${catEmoji(S.cats[it.c])}</span></a>
+            <a class="cl-img ph ${it.pc ? '' : 'noimg'}" href="#/t/${id}">${it.pc ? `<img data-thumb="${id}" alt="">` : ''}${phDraw(it.c)}</a>
             <div class="cl-text"><strong>${esc(it.n)}</strong><small>${esc([it.f?.nummer && 'Nr. ' + it.f.nummer, it.f?.groesse && 'Gr. ' + it.f.groesse, it.f?.farbe].filter(Boolean).join(' · '))}</small>${isOut(it) ? '<small class="warn">Gerade vergeben – bitte trotzdem anfragen, wir melden uns.</small>' : ''}</div>
-            <button type="button" class="cl-rm" data-rm="${id}" aria-label="Entfernen">✕</button>
+            <button type="button" class="cl-rm" data-rm="${id}" aria-label="Entfernen">${ic('x')}</button>
           </li>` : ''; }).join('')}</ul>
         <form class="itemform cartform">
           <h2 class="section-title" style="margin:0">Anfrage abschicken</h2>
@@ -1168,9 +1171,9 @@
           <label>Telefon oder E-Mail<input name="kontakt" maxlength="120" autocomplete="email"></label>
           <label>Wann brauchst du die Sachen?<input name="wann" maxlength="80" placeholder="z. B. ab 12. Januar"></label>
           <label>Nachricht<textarea name="notiz" rows="3" maxlength="1000" placeholder="z. B. Rolle, Größen, Fragen"></textarea></label>
-          <div class="form-actions"><button class="btn primary">📨 Anfrage senden</button></div>
+          <div class="form-actions"><button class="btn primary">${ic('send')} Anfrage senden</button></div>
         </form>`
-        : `<div class="empty"><p>Dein Warenkorb ist leer.</p><p>Tippe bei einem Teil auf <b>🛒</b>, um es hinzuzufügen.</p><p><a class="btn" href="#/">Zum Fundus</a></p></div>`}
+        : `<div class="empty"><p>Dein Warenkorb ist leer.</p><p>Tippe bei einem Teil auf ${ic('cart')}, um es hinzuzufügen.</p><p><a class="btn" href="#/">Zum Fundus</a></p></div>`}
     `);
     $app.querySelector('.cartlist')?.addEventListener('click', (e) => {
       const b = e.target.closest('[data-rm]'); if (!b) return;
@@ -1193,12 +1196,12 @@
         await store.sendRequest(rec);
         LS.set('fundus-kunde', { name: data.name, prod: data.prod, kontakt: data.kontakt });
         cart.clear();
-        frame(`<div class="empty sent"><div class="big-emoji">🎭</div><h1 class="page-title">Danke, ${esc(data.name)}!</h1>
+        frame(`<div class="empty sent"><img class="big-draw" src="bilder/titel/Masken.svg" alt=""><h1 class="page-title">Danke, ${esc(data.name)}!</h1>
           <p>Deine Anfrage mit ${data.items.length} ${data.items.length === 1 ? 'Teil' : 'Teilen'} für „${esc(data.prod)}“ ist angekommen.<br>Das Fundus-Team sucht alles zusammen.</p>
           <p><a class="btn" href="#/">Zurück zum Fundus</a></p></div>`);
       } catch (ex) {
         console.warn(ex);
-        btn.disabled = false; btn.textContent = '📨 Anfrage senden';
+        btn.disabled = false; btn.innerHTML = ic('send') + ' Anfrage senden';
         toast(ex.status === 401 || ex.status === 403 ? 'Anfragen sind noch nicht freigeschaltet (Datenbank-Regeln).' : 'Senden hat nicht geklappt. Internet prüfen und nochmal versuchen.');
       }
     });
@@ -1235,12 +1238,12 @@
     if ((!location.hash || location.hash === '#/') && !document.querySelector('.modal')) showHome();
   }
   const metaLine = (it) => esc([it.f?.nummer && 'Nr. ' + it.f.nummer, it.f?.groesse && 'Gr. ' + it.f.groesse, it.f?.farbe].filter(Boolean).join(' · '));
-  const miniImg = (id, it) => `<a class="cl-img ph ${it.pc ? '' : 'noimg'}" href="#/t/${id}">${it.pc ? `<img data-thumb="${id}" alt="">` : ''}<span class="ph-emoji">${catEmoji(S.cats[it.c])}</span></a>`;
+  const miniImg = (id, it) => `<a class="cl-img ph ${it.pc ? '' : 'noimg'}" href="#/t/${id}">${it.pc ? `<img data-thumb="${id}" alt="">` : ''}${phDraw(it.c)}</a>`;
   const ordTabs = (active) => {
     const nOut = lentIds().length;
     return `<nav class="otabs noprint">
-      <a href="#/anfragen" class="${active === 'anfragen' ? 'on' : ''}">🛒 Bestellungen${reqCount ? ` <b>${reqCount}</b>` : ''}</a>
-      <a href="#/vergeben" class="${active === 'vergeben' ? 'on' : ''}">📤 Vergeben${nOut ? ` <b class="grey">${nOut}</b>` : ''}</a>
+      <a href="#/anfragen" class="${active === 'anfragen' ? 'on' : ''}">${ic('list')} Bestellungen${reqCount ? ` <b>${reqCount}</b>` : ''}</a>
+      <a href="#/vergeben" class="${active === 'vergeben' ? 'on' : ''}">${ic('give')} Vergeben${nOut ? ` <b class="grey">${nOut}</b>` : ''}</a>
     </nav>`;
   };
 
@@ -1258,17 +1261,17 @@
       if (!by[reqFilter].length && reqFilter === 'new' && by.out.length) reqFilter = 'out';
       const box = document.getElementById('reqs');
       const seg = `<div class="seg noprint">
-        ${[['new', '🆕 Neu'], ['out', '📤 Ausgegeben'], ['done', '✅ Erledigt']].map(([k, l]) => `<button type="button" data-f="${k}" class="${reqFilter === k ? 'on' : ''}">${l} <b>${by[k].length}</b></button>`).join('')}
+        ${[['new', ic('star') + ' Neu'], ['out', ic('give') + ' Ausgegeben'], ['done', ic('check') + ' Erledigt']].map(([k, l]) => `<button type="button" data-f="${k}" class="${reqFilter === k ? 'on' : ''}">${l} <b>${by[k].length}</b></button>`).join('')}
       </div>`;
       const shown = by[reqFilter];
       const itemRow = (x, st) => {
         const it = S.items[x.id];
         if (!it) return `<li class="gone"><div class="cl-text"><strong>${esc(x.n)}</strong><small>${x.nr ? 'Nr. ' + esc(x.nr) + ' · ' : ''}nicht mehr im Verzeichnis</small></div></li>`;
         const btn = st === 'done' ? stBadge(it)
-          : isOut(it) ? `<button type="button" class="btn small" data-back="${x.id}">↩️ Zurück</button>`
-            : st === 'out' ? '<span class="stbadge in">zurück ✓</span>' : stBadge(it);
+          : isOut(it) ? `<button type="button" class="btn small" data-back="${x.id}">${ic('back')} Zurück</button>`
+            : st === 'out' ? `<span class="stbadge in">zurück ${ic('check')}</span>` : stBadge(it);
         return `<li class="${st === 'out' && !isOut(it) ? 'returned' : ''}">${miniImg(x.id, it)}
-          <div class="cl-text"><strong>${esc(it.n)}</strong><small>${metaLine(it)}</small><small>📍 ${esc(it.f?.standort || pathText(it.c))}</small></div>
+          <div class="cl-text"><strong>${esc(it.n)}</strong><small>${metaLine(it)}</small><small>${ic('pin')} ${esc(it.f?.standort || pathText(it.c))}</small></div>
           ${btn}</li>`;
       };
       box.innerHTML = seg + (!edit.priv
@@ -1276,7 +1279,7 @@
         : !shown.length ? `<p class="empty">${{ new: 'Keine neuen Bestellungen.', out: 'Gerade ist nichts ausgegeben.', done: 'Noch nichts erledigt.' }[reqFilter]}</p>`
           : shown.map(({ rid, rec, data }) => {
             const st = reqState(rec);
-            if (!data) return `<article class="reqcard"><p class="muted">Diese Bestellung kann nicht entschlüsselt werden.</p><div class="editrow noprint"><button type="button" class="btn danger" data-del="${rid}">🗑️ Löschen</button></div></article>`;
+            if (!data) return `<article class="reqcard"><p class="muted">Diese Bestellung kann nicht entschlüsselt werden.</p><div class="editrow noprint"><button type="button" class="btn danger" data-del="${rid}">${ic('trash')} Löschen</button></div></article>`;
             const its = data.items || [];
             const stillOut = its.filter((x) => S.items[x.id] && isOut(S.items[x.id])).length;
             const date = (ts) => (ts ? new Date(ts).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' }) : '');
@@ -1291,13 +1294,13 @@
               <ul class="cartlist">${its.map((x) => itemRow(x, st)).join('')}</ul>
               <div class="editrow noprint">
                 ${st === 'new' ? `
-                  <button type="button" class="btn" data-pdf1="${rid}">📄 Packliste</button>
-                  <button type="button" class="btn primary" data-give="${rid}">📤 Ausgeben</button>` : ''}
+                  <button type="button" class="btn" data-pdf1="${rid}">${ic('doc')} Packliste</button>
+                  <button type="button" class="btn primary" data-give="${rid}">${ic('give')} Ausgeben</button>` : ''}
                 ${st === 'out' ? `
-                  <button type="button" class="btn primary" data-allback="${rid}">↩️ ${stillOut ? 'Alles zurück in den Fundus' : 'Abschließen'}</button>
-                  <button type="button" class="btn" data-pdf1="${rid}">📄 Packliste</button>` : ''}
-                ${st === 'done' ? `<button type="button" class="btn" data-reopen="${rid}">↩️ Wieder öffnen</button>` : ''}
-                <button type="button" class="btn danger" data-del="${rid}">🗑️</button>
+                  <button type="button" class="btn primary" data-allback="${rid}">${ic('back')} ${stillOut ? 'Alles zurück in den Fundus' : 'Abschließen'}</button>
+                  <button type="button" class="btn" data-pdf1="${rid}">${ic('doc')} Packliste</button>` : ''}
+                ${st === 'done' ? `<button type="button" class="btn" data-reopen="${rid}">${ic('back')} Wieder öffnen</button>` : ''}
+                <button type="button" class="btn danger" data-del="${rid}" aria-label="Löschen">${ic('trash')}</button>
               </div>
             </article>`;
           }).join(''));
@@ -1318,7 +1321,7 @@
       const find = (rid) => (reqList || []).find((x) => x.rid === rid);
       const ds = b.dataset;
       if (ds.f) { reqFilter = ds.f; return paint(); }
-      if (ds.back) { save(backUp([ds.back]), '↩️ Zurück im Fundus.', { render: false }); return paint(); }
+      if (ds.back) { save(backUp([ds.back]), 'Zurück im Fundus.', { render: false }); return paint(); }
       if (ds.pdf1) {
         b.disabled = true; const old = b.textContent; b.textContent = 'Wird erstellt …';
         try { await makeRequestPdf([find(ds.pdf1)]); } catch (err) { console.error(err); toast('Die Packliste konnte nicht erstellt werden.'); }
@@ -1331,10 +1334,10 @@
         const up = { ['!anfragen/' + rid + '/s']: 'a', ['!anfragen/' + rid + '/at']: { '.sv': 'timestamp' } };
         for (const id of its) { up['items/' + id + '/st'] = 'v'; up['items/' + id + '/vg'] = x.data.prod || null; }
         x.rec.s = 'a'; x.rec.at = Date.now();
-        save(up, `📤 ${its.length} ${its.length === 1 ? 'Teil' : 'Teile'} ausgegeben.`, { render: false });
+        save(up, `${its.length} ${its.length === 1 ? 'Teil' : 'Teile'} ausgegeben.`, { render: false });
         reqCount = Math.max(0, reqCount - 1); reqFilter = 'out';
       } else if (ds.allback) {
-        save({ ...backUp(its.filter((id) => isOut(S.items[id]))), ['!anfragen/' + rid + '/d']: true }, '↩️ Alles zurück im Fundus. Bestellung erledigt.', { render: false });
+        save({ ...backUp(its.filter((id) => isOut(S.items[id]))), ['!anfragen/' + rid + '/d']: true }, 'Alles zurück im Fundus. Bestellung erledigt.', { render: false });
         x.rec.d = true;
       } else if (ds.reopen) {
         save({ ['!anfragen/' + rid + '/d']: null }, null, { render: false });
@@ -1368,17 +1371,17 @@
       ${ordTabs('vergeben')}
       <form class="quickback noprint" autocomplete="off">
         <label for="qb">Schnell zurückbuchen</label>
-        <div><input id="qb" name="q" inputmode="numeric" placeholder="Inventar-Nr., z. B. 07" enterkeyhint="done"><button class="btn primary">↩️ Zurück</button></div>
+        <div><input id="qb" name="q" inputmode="numeric" placeholder="Inventar-Nr., z. B. 07" enterkeyhint="done"><button class="btn primary">${ic('back')} Zurück</button></div>
         <small class="muted">Nummer eintippen und Enter – das Teil ist sofort wieder im Fundus.</small>
       </form>
-      ${!ids.length ? '<p class="empty">🎉 Alles ist im Fundus. Nichts ist vergeben.</p>' : keys.map((k) => `
+      ${!ids.length ? '<p class="empty">Alles ist im Fundus. Nichts ist vergeben.</p>' : keys.map((k) => `
         <section class="lentgroup">
           <div class="lg-head"><h2>${k ? esc(k) : 'Ohne Produktion'} <small>${groups.get(k).length}</small></h2>
-            <button type="button" class="btn small" data-grpback="${esc(k)}">↩️ Alle zurück</button></div>
+            <button type="button" class="btn small" data-grpback="${esc(k)}">${ic('back')} Alle zurück</button></div>
           <ul class="cartlist">${groups.get(k).sort((a, b) => collator.compare(S.items[a].f?.nummer || '', S.items[b].f?.nummer || '')).map((id) => { const it = S.items[id]; return `
             <li>${miniImg(id, it)}
-              <div class="cl-text"><strong>${esc(it.n)}</strong><small>${metaLine(it)}</small><small>📍 ${esc(it.f?.standort || pathText(it.c))}</small></div>
-              <button type="button" class="btn small" data-back="${id}">↩️ Zurück</button></li>`; }).join('')}</ul>
+              <div class="cl-text"><strong>${esc(it.n)}</strong><small>${metaLine(it)}</small><small>${ic('pin')} ${esc(it.f?.standort || pathText(it.c))}</small></div>
+              <button type="button" class="btn small" data-back="${id}">${ic('back')} Zurück</button></li>`; }).join('')}</ul>
         </section>`).join('')}
     `);
     const qb = $app.querySelector('.quickback');
@@ -1390,17 +1393,17 @@
       if (!hit.length) return toast(`Keine Inventar-Nr. ${qb.q.value.trim()} gefunden.`);
       const out = hit.filter((id) => isOut(S.items[id]));
       if (!out.length) { qb.q.select(); return toast(`„${S.items[hit[0]].n}“ ist schon im Fundus.`); }
-      save(backUp(out), `↩️ „${S.items[out[0]].n}“ ist zurück im Fundus.`, { render: false });
+      save(backUp(out), `„${S.items[out[0]].n}“ ist zurück im Fundus.`, { render: false });
       showLent();
       $app.querySelector('#qb').focus();
     });
     $app.querySelector('main').addEventListener('click', (e) => {
       const b = e.target.closest('[data-back],[data-grpback]'); if (!b) return;
-      if (b.dataset.back) { save(backUp([b.dataset.back]), '↩️ Zurück im Fundus.', { render: false }); return showLent(); }
+      if (b.dataset.back) { save(backUp([b.dataset.back]), 'Zurück im Fundus.', { render: false }); return showLent(); }
       const k = b.dataset.grpback;
       const grp = ids.filter((id) => (S.items[id].vg || '') === k);
       if (!confirm(`Alle ${grp.length} Teile${k ? ` von „${k}“` : ''} zurück in den Fundus?`)) return;
-      save(backUp(grp), `↩️ ${grp.length} Teile zurück im Fundus.`, { render: false });
+      save(backUp(grp), `${grp.length} Teile zurück im Fundus.`, { render: false });
       showLent();
     });
   }
@@ -1417,7 +1420,7 @@
       e.preventDefault(); e.stopPropagation();
       const on = cart.toggle(cb.dataset.cart);
       updateCartUi();
-      return toast(on ? '🛒 Im Warenkorb – oben rechts abschicken.' : 'Aus dem Warenkorb genommen.');
+      return toast(on ? 'Im Warenkorb – oben rechts abschicken.' : 'Aus dem Warenkorb genommen.');
     }
     const sb = e.target.closest('[data-status]');
     if (sb) { e.preventDefault(); return setStatus(sb.dataset.status, !isOut(S.items[sb.dataset.status])); }
@@ -1443,7 +1446,7 @@
       const sib = children(pid);
       sib.forEach((id, i) => {
         const n = countIn(id);
-        rows.push(`<li style="--d:${depth}"><a href="#/k/${id}"><span class="temoji">${catEmoji(S.cats[id])}</span>${esc(S.cats[id].n)}</a><small>${n || ''}</small>
+        rows.push(`<li style="--d:${depth}"><a href="#/k/${id}"><img class="temoji" src="${catDraw(id)}" alt="">${esc(S.cats[id].n)}</a><small>${n || ''}</small>
           <span class="ord"><button type="button" data-catmenu="${id}" aria-label="Bearbeiten">⋯</button><button type="button" data-up="${id}" ${i ? '' : 'disabled'} aria-label="nach oben">▲</button><button type="button" data-down="${id}" ${i < sib.length - 1 ? '' : 'disabled'} aria-label="nach unten">▼</button></span></li>`);
         walk(id, depth + 1);
       });
@@ -1517,12 +1520,12 @@
         <fieldset class="photos">
           <legend>Fotos <small>(bis zu ${MAX_PHOTOS}, das erste ist das Hauptbild)</small></legend>
           <div class="photo-list"></div>
-          <label class="btn photo-add">📷 Foto hinzufügen<input type="file" accept="image/*" multiple class="vh"></label>
+          <label class="btn photo-add">${ic('camera')} Foto hinzufügen<input type="file" accept="image/*" multiple class="vh"></label>
         </fieldset>
         <label>Bezeichnung *<input name="n" required maxlength="80" value="${esc(it.n)}" placeholder="z. B. Pullunder blau"></label>
         <div class="stpick">
-          <label class="st-opt"><input type="radio" name="st" value="" ${isOut(it) && kind === 'aendern' ? '' : 'checked'}><span>✅ im Fundus</span></label>
-          <label class="st-opt out"><input type="radio" name="st" value="v" ${isOut(it) && kind === 'aendern' ? 'checked' : ''}><span>📤 vergeben</span></label>
+          <label class="st-opt"><input type="radio" name="st" value="" ${isOut(it) && kind === 'aendern' ? '' : 'checked'}><span>${ic('check')} im Fundus</span></label>
+          <label class="st-opt out"><input type="radio" name="st" value="v" ${isOut(it) && kind === 'aendern' ? 'checked' : ''}><span>${ic('give')} vergeben</span></label>
         </div>
         <label class="vgline" ${isOut(it) && kind === 'aendern' ? '' : 'hidden'}>Vergeben für (Produktion)<input name="vg" maxlength="80" value="${esc(kind === 'aendern' ? it.vg || '' : '')}" placeholder="z. B. Weihnachtsmärchen 2026"></label>
         <label>Kategorie *<select name="c" required><option value="">– bitte wählen –</option>${catOptions(it.c)}</select></label>
@@ -1554,8 +1557,8 @@
           <img src="${p}" alt="Foto ${i + 1}">
           <div class="pbtns">
             <button type="button" data-rot="${i}" title="Drehen">⟳</button>
-            ${i ? `<button type="button" data-first="${i}" title="Als Hauptbild">★</button>` : ''}
-            <button type="button" data-rm="${i}" title="Entfernen">✕</button>
+            ${i ? `<button type="button" data-first="${i}" title="Als Hauptbild">${ic('star')}</button>` : ''}
+            <button type="button" data-rm="${i}" title="Entfernen">${ic('x')}</button>
           </div>
         </div>`).join('') || '<p class="muted">Noch kein Foto.</p>';
       form.querySelector('.photo-add').style.display = photos.length >= MAX_PHOTOS ? 'none' : '';
@@ -1563,7 +1566,7 @@
     function addExtra(k = '', v = '') {
       const row = document.createElement('div');
       row.className = 'xrow';
-      row.innerHTML = `<input class="xk" placeholder="Feldname" value="${esc(k)}" maxlength="40"><input class="xv" placeholder="Inhalt" value="${esc(v)}"><button type="button" class="xrm" aria-label="Feld entfernen">✕</button>`;
+      row.innerHTML = `<input class="xk" placeholder="Feldname" value="${esc(k)}" maxlength="40"><input class="xv" placeholder="Inhalt" value="${esc(v)}"><button type="button" class="xrm" aria-label="Feld entfernen">${ic('x')}</button>`;
       row.querySelector('.xrm').addEventListener('click', () => row.remove());
       $xlist.appendChild(row);
     }
@@ -1802,10 +1805,12 @@
     y += 13;
 
     // Titel + Kategorie + Status
-    doc.setFont('hand', 'normal'); doc.setFontSize(32); doc.setTextColor(...ink);
-    const title = doc.splitTextToSize(it.n || '', CW);
+    doc.setFont('hand', 'normal'); doc.setTextColor(...ink);
+    let tsize = 32, title;
+    do { doc.setFontSize(tsize); title = doc.splitTextToSize(it.n || '', CW); tsize -= 2; } while (title.length > 2 && tsize > 18);
+    if (title.length > 2) { title = title.slice(0, 2); title[1] += ' …'; }
     doc.text(title, M, y);
-    y += (title.length - 1) * 11.5 + 7;
+    y += (title.length - 1) * (tsize + 2) * 0.42 + 8;
     doc.setFontSize(14); doc.setTextColor(...soft);
     const path = doc.splitTextToSize(pathText(it.c), CW - 40);
     doc.text(path, M, y);
@@ -1817,29 +1822,44 @@
     // Tabelle vorbereiten
     const rows = FIELDS.filter((f) => f.k !== 'nummer' || !it.f?.nummer).map((f) => [f.l, fieldVal(it, f)]);
     for (const [k, v] of it.x || []) if (String(k || '').trim() || String(v || '').trim()) rows.push([k, String(v || '')]);
-    const LW = 44, VW = CW - LW - 4, FS = 11, LH = 5, PAD = 2.4;
-    const prepared = rows.map(([k, v]) => {
-      doc.setFont('hand', 'normal'); doc.setFontSize(15); const kl = doc.splitTextToSize(String(k), LW);
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(FS); const vl = v ? doc.splitTextToSize(String(v), VW) : [];
-      return { kl, vl, empty: !v, h: Math.max(kl.length * 5.6, vl.length * LH, 5) + 2 * PAD + (v ? 0 : 2) };
-    });
-    const tableH = prepared.reduce((s, r) => s + r.h, 0);
     const FOOT = 30;
     const bottom = H - M - FOOT;
+    let photo = null, img = null;
+    if (it.pc) { try { photo = (await getPhotos(id))[0]; img = await loadImage(photo); } catch { photo = null; } }
+
+    // Alles muss auf EINE Seite: erst das Foto verkleinern, dann die Tabelle enger und kleiner setzen,
+    // ganz zum Schluss sehr lange Texte kürzen.
+    const layout = (k, maxLines) => {
+      const LW = 44 * Math.max(k, 0.8), VW = CW - LW - 4, FS = 11 * k, LH = 5 * k, PAD = 2.4 * k, KS = 15 * k, KLH = 5.6 * k;
+      const prepared = rows.map(([key, v]) => {
+        doc.setFont('hand', 'normal'); doc.setFontSize(KS); const kl = doc.splitTextToSize(String(key), LW);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(FS); let vl = v ? doc.splitTextToSize(String(v), VW) : [];
+        if (maxLines && vl.length > maxLines) { vl = vl.slice(0, maxLines); vl[maxLines - 1] = vl[maxLines - 1].replace(/\s*\S*$/, '') + ' …'; }
+        return { kl, vl, empty: !v, h: Math.max(kl.length * KLH, vl.length * LH, 5 * k) + 2 * PAD + (v ? 0 : 2 * k) };
+      });
+      return { LW, FS, LH, PAD, KS, prepared, tableH: prepared.reduce((sum, r) => sum + r.h, 0) };
+    };
+    const room = bottom - y;
+    const minPhoto = 38, gap = 14;
+    let L = null, ph = 0;
+    const tries = [[1], [0.92], [0.85], [0.78], [0.72], [0.66], [0.6], [0.6, 8], [0.6, 5], [0.6, 3], [0.55, 2]];
+    for (const [k, maxLines] of tries) {
+      L = layout(k, maxLines);
+      const left = room - L.tableH - (photo ? gap : 0);
+      if (!photo && left >= 0) break;
+      if (photo && left >= minPhoto) { ph = Math.min(115, left); break; }
+      if (photo && k === 0.6 && !maxLines && left >= 26) { ph = left; break; }
+    }
+    if (photo && !ph) ph = Math.max(22, room - L.tableH - gap);
 
     // Foto im Skizzenrahmen
-    let photo = null;
-    if (it.pc) { try { photo = (await getPhotos(id))[0]; } catch { /* ohne Foto */ } }
     if (photo) {
-      const img = await loadImage(photo);
-      const room = bottom - y - tableH - 16;
-      const maxH = Math.max(50, Math.min(115, room));
-      let pw = CW - 20, ph = (img.naturalHeight / img.naturalWidth) * pw;
-      if (ph > maxH) { ph = maxH; pw = (img.naturalWidth / img.naturalHeight) * ph; }
+      let pw = CW - 20, h = (img.naturalHeight / img.naturalWidth) * pw;
+      if (h > ph) { h = ph; pw = (img.naturalWidth / img.naturalHeight) * h; }
       const px = M + (CW - pw) / 2;
-      doc.addImage(photo, 'JPEG', px, y + 2, pw, ph);
-      frame(px - 3, y - 1, pw + 6, ph + 6, 0.4);
-      y += ph + 14;
+      doc.addImage(photo, 'JPEG', px, y + 2, pw, h);
+      frame(px - 3, y - 1, pw + 6, h + 6, 0.4);
+      y += h + gap;
     }
 
     const footer = () => {
@@ -1857,12 +1877,12 @@
     };
 
     // Tabelle: Handschrift-Beschriftung, Skizzenlinien
+    const { LW, FS, PAD, KS, prepared } = L;
     prepared.forEach((r) => {
-      if (y + r.h > bottom) { footer(); doc.addPage('a4', 'portrait'); y = M + 6; }
-      doc.setFont('hand', 'normal'); doc.setFontSize(15); doc.setTextColor(...soft);
-      doc.text(r.kl, M + 1, y + PAD + 4.2);
+      doc.setFont('hand', 'normal'); doc.setFontSize(KS); doc.setTextColor(...soft);
+      doc.text(r.kl, M + 1, y + PAD + KS * 0.28);
       if (r.empty) line(M + LW + 4, y + r.h - PAD - 0.5, W - M - 2, y + r.h - PAD - 0.5, 0.3, [150, 144, 136], 0.4);
-      else { doc.setFont('helvetica', 'normal'); doc.setFontSize(FS); doc.setTextColor(...ink); doc.text(r.vl, M + LW + 4, y + PAD + 4); }
+      else { doc.setFont('helvetica', 'normal'); doc.setFontSize(FS); doc.setTextColor(...ink); doc.text(r.vl, M + LW + 4, y + PAD + FS * 0.36); }
       y += r.h;
       line(M, y, W - M, y, 0.2, faint, 0.8);
     });
