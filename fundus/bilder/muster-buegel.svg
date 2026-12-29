@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220">
+<defs>
+<filter id="r"><feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale="2.5"/></filter>
+<g id="h" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M0 -14 q0 -9 7 -9 q7 0 7 6.5 q0 5 -7 8 v6"/>
+<path d="M7 -1 L-24 17 Q-27 20 -22 21 H36 Q41 20 38 17 Z"/>
+</g>
+</defs>
+<g stroke="#e9e4dc" stroke-width="2.2" filter="url(#r)">
+<use href="#h" x="40" y="45" transform="rotate(-8 40 45)"/>
+<use href="#h" x="150" y="95" transform="rotate(10 150 95)"/>
+<use href="#h" x="65" y="165" transform="rotate(4 65 165)"/>
+<use href="#h" x="185" y="200" transform="rotate(-12 185 200)"/>
+</g>
+</svg>

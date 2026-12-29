@@ -486,3 +486,8 @@ legend small { font-weight: 400; color: var(--soft); }
   font: 400 15px/1 var(--hand); color: var(--accent); background: #fff; padding: 3px 8px;
   border: 1.5px solid var(--accent); border-radius: 255px 10px 225px 10px / 10px 225px 10px 255px;
 }
+
+/* Hintergrund: gezeichnete Kleiderbügel */
+body { background: #fff url("bilder/muster-buegel.svg") 0 0 / 220px 220px repeat; }
+.hero p, .crumbs { text-shadow: 0 0 6px #fff, 0 0 2px #fff; }
+.ctile.drawn { box-shadow: 0 0 0 6px #fff; }
