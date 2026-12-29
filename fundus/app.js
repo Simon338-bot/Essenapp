@@ -267,6 +267,7 @@
   }, { rootMargin: '300px' }) : null;
   async function fillThumb(el) {
     const d = el.dataset.cover ? await getCover(el.dataset.cover) : await getThumb(el.dataset.thumb);
+    if (el.dataset.full) return; // großes Foto ist schon da – nicht mit dem kleinen überschreiben
     if (d && el.isConnected) { el.src = d; el.classList.add('loaded'); }
     else if (el.isConnected) el.closest('.ph')?.classList.add('noimg');
   }
@@ -733,7 +734,7 @@
       getPhotos(id).then((photos) => {
         if (!photos.length || location.hash !== '#/t/' + id) return;
         const big = $app.querySelector('img.big');
-        big.src = photos[0]; big.classList.add('loaded');
+        big.dataset.full = '1'; big.src = photos[0]; big.classList.add('loaded');
         big.addEventListener('click', () => openLightbox(photos, Number(big.dataset.idx || 0)));
         if (photos.length > 1) {
           const strip = $app.querySelector('.strip');
